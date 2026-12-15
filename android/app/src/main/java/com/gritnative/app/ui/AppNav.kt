@@ -19,12 +19,17 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,13 +66,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -92,13 +101,17 @@ import com.gritnative.app.data.todayHabits
 import com.gritnative.app.data.todayHabitsDone
 import com.gritnative.app.AppForeground
 import com.gritnative.app.timer.CompletionAlarm
-import com.gritnative.app.ui.components.AmbientBackdrop
+import com.gritnative.app.ui.components.CardDoodles
 import com.gritnative.app.ui.components.CategoryEditorSheet
+import com.gritnative.app.ui.components.DoodleBackdrop
 import com.gritnative.app.ui.components.DeleteTagSheet
 import com.gritnative.app.ui.components.EntranceWindow
+import com.gritnative.app.ui.components.FadingHeader
 import com.gritnative.app.ui.components.HabitEditorSheet
 import com.gritnative.app.ui.components.LocalArabic
 import com.gritnative.app.ui.components.LocalEntranceWindow
+import com.gritnative.app.ui.components.MaterialYouBackdrop
+import com.gritnative.app.ui.components.PanadoroSticker
 import com.gritnative.app.ui.components.RoundIconButton
 import com.gritnative.app.ui.components.ShapeBadge
 import com.gritnative.app.ui.components.StaggeredEntry
@@ -106,7 +119,10 @@ import com.gritnative.app.ui.components.TagEditorSheet
 import com.gritnative.app.ui.components.TaskEditorSheet
 import com.gritnative.app.ui.components.translateText
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
@@ -310,47 +326,41 @@ fun AppNav(
         }
     }
 
-    // A tab tap (or a deep link) glides the pager to that page.
+    // A tab tap (or a deep link) glides to an adjacent page. Jumps across two
+    // or more tabs land directly instead of sweeping through and composing
+    // every page in between, so Stats opens without a multi-page stall.
     LaunchedEffect(tab, settingsOpen, pagerState) {
         if (settingsOpen) return@LaunchedEffect
         val target = pageOrder.indexOf(tab).coerceAtLeast(0)
         if (!pagerState.isScrollInProgress && pagerState.settledPage != target) {
-            pagerState.animateScrollToPage(target)
+            if (abs(target - pagerState.currentPage) > 1) {
+                pagerState.scrollToPage(target)
+            } else {
+                pagerState.animateScrollToPage(target)
+            }
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(Modifier.fillMaxSize()) {
-            GritTopBar(
-                title = title,
-                settingsOpen = settingsOpen,
-                timer = timer,
-                onBack = { settingsOpen = false },
-                onTimerClick = {
-                    // A running timer is always reachable: if Focus was hidden,
-                    // tapping its chip brings the tab back for this visit.
-                    if (tabs.none { it.id == "focus" }) {
-                        StoreRepository.setTabHidden("focus", false)
-                    }
-                    settingsOpen = false
-                    tab = "focus"
-                },
-                onSettings = { settingsOpen = true }
-            )
-            Spacer(Modifier.height(12.dp))
+    val density = LocalDensity.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var topBarHeight by remember { mutableStateOf(statusBarTop + 92.dp) }
+    val palette = LocalPanadoro.current
 
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                AnimatedContent(
-                    targetState = settingsOpen,
-                    transitionSpec = {
-                        (fadeIn(tween(260)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 8 })
-                            .togetherWith(
-                                fadeOut(tween(170)) +
-                                    slideOutVertically(tween(200)) { -it / 10 }
-                            )
-                    },
-                    label = "grit-page"
-                ) { openSettings ->
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        DoodleBackdrop(Modifier.fillMaxSize())
+        CompositionLocalProvider(LocalTopBarInset provides topBarHeight) {
+            AnimatedContent(
+                targetState = settingsOpen,
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    (fadeIn(tween(260)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 8 })
+                        .togetherWith(
+                            fadeOut(tween(170)) +
+                                slideOutVertically(tween(200)) { -it / 10 }
+                        )
+                },
+                label = "grit-page"
+            ) { openSettings ->
                     if (openSettings) {
                         CompositionLocalProvider(
                             LocalEntranceWindow provides remember { EntranceWindow() }
@@ -400,7 +410,11 @@ fun AppNav(
                                     )
                                     "stats" -> StatsScreen(
                                         store = store,
-                                        weekStartMonday = settings.weekStartMonday
+                                        weekStartMonday = settings.weekStartMonday,
+                                        sectionOrder = settings.statsSectionOrder,
+                                        onSectionOrderChange = { StoreRepository.setStatsSectionOrder(it) },
+                                        tagOrder = settings.statsTagOrder,
+                                        onTagOrderChange = { StoreRepository.setStatsTagOrder(it) }
                                     )
                                     "ranks" -> RanksScreen(
                                         store = store,
@@ -422,9 +436,33 @@ fun AppNav(
                             }
                         }
                     }
-                }
-
             }
+        }
+
+        FadingHeader(
+            tint = palette?.background ?: MaterialTheme.colorScheme.background,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { size ->
+                    topBarHeight = with(density) { size.height.toDp() }
+                }
+        ) {
+            GritTopBar(
+                title = title,
+                settingsOpen = settingsOpen,
+                timer = timer,
+                onBack = { settingsOpen = false },
+                onTimerClick = {
+                    // A running timer is always reachable: if Focus was hidden,
+                    // tapping its chip brings the tab back for this visit.
+                    if (tabs.none { it.id == "focus" }) {
+                        StoreRepository.setTabHidden("focus", false)
+                    }
+                    settingsOpen = false
+                    tab = "focus"
+                },
+                onSettings = { settingsOpen = true }
+            )
         }
 
         val fabLabel = when (tab) {
@@ -579,13 +617,14 @@ private fun GritTopBar(
     // bar (and the focus screen's own clock) — never the pager or the pages.
     val now = rememberTimerNow(timer)
     val secondsLeft = computeSecondsLeft(timer, now)
+    val palette = LocalPanadoro.current
     // One centred header, with the controls floating at the two ends. No
     // subtitle: the title alone names the page.
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .defaultMinSize(minHeight = 100.dp)
+            .defaultMinSize(minHeight = 92.dp)
             .padding(horizontal = 10.dp, vertical = 14.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -603,6 +642,18 @@ private fun GritTopBar(
                 fontSize = 44.sp,
                 lineHeight = 48.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null,
+                style = if (LocalPanadoro.current != null) {
+                    LocalTextStyle.current.copy(
+                        shadow = Shadow(
+                            color = Color(0xFF20120B),
+                            offset = Offset(2.5f, 3.5f),
+                            blurRadius = 0f
+                        )
+                    )
+                } else {
+                    LocalTextStyle.current
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
@@ -619,7 +670,8 @@ private fun GritTopBar(
                     onClick = onBack,
                     size = 38.dp,
                     iconSize = 19.dp,
-                    container = Grit.colors.field
+                    container = palette?.creamDim ?: Grit.colors.field,
+                    content = palette?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -676,8 +728,8 @@ private fun GritTopBar(
                     onClick = onSettings,
                     size = 38.dp,
                     iconSize = 19.dp,
-                    container = Grit.colors.field,
-                    content = MaterialTheme.colorScheme.onSurfaceVariant
+                    container = palette?.creamDim ?: Grit.colors.field,
+                    content = palette?.ink ?: MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -703,8 +755,8 @@ private fun GritBottomNav(
         ((LocalConfiguration.current.screenWidthDp - 360).coerceIn(0, 160)) / 160f
     val buttonSize = (52 + 8 * desiredUnit).dp
     val unit = ((buttonSize.value - 52f) / 8f).coerceIn(0f, 1f)
-    val iconBoxSize = (22 + 3 * unit).dp
-    val symbolSize = (20 + 3 * unit).dp
+    val iconBoxSize = (23 + 3 * unit).dp
+    val symbolSize = (22 + 3 * unit).dp
     val labelSize = (13 + 1.5 * unit).sp
     val buttonPad = (buttonSize - iconBoxSize) / 2
 
@@ -716,14 +768,20 @@ private fun GritBottomNav(
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val baseStyle = LocalTextStyle.current
+    val palette = LocalPanadoro.current
+    val displayFamily = if (palette != null) Grit.displayFamily else null
     val labelKey = tabs.joinToString("|") { it.label }
-    val labelSlotWidth = remember(labelSize, arabic, labelKey) {
+    val labelSlotWidth = remember(labelSize, arabic, labelKey, palette != null) {
         with(density) {
             tabs.maxOf { item ->
                 textMeasurer.measure(
                     translateText(item.label),
                     baseStyle.merge(
-                        TextStyle(fontSize = labelSize, fontWeight = FontWeight.SemiBold)
+                        TextStyle(
+                            fontSize = labelSize,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = displayFamily
+                        )
                     )
                 ).size.width.toDp()
             } + 8.dp
@@ -740,11 +798,32 @@ private fun GritBottomNav(
     val barWidth = barPadding * 2 + buttonSize * tabs.size +
         barGap * (tabs.size - 1).coerceAtLeast(0) + labelGap + labelSlotWidth
 
+    val barColor = palette?.green ?: MaterialTheme.colorScheme.primaryContainer
+    val selectedColor = palette?.ink ?: MaterialTheme.colorScheme.primary
+    val selectedContentColor = palette?.cream ?: MaterialTheme.colorScheme.onPrimary
+    val unselectedContentColor = palette?.ink?.copy(alpha = 0.78f)
+        ?: MaterialTheme.colorScheme.onPrimaryContainer
+    val barShape = panadoroShape(1000.dp, seed = 5)
     Box(
         modifier = modifier
             .width(barWidth)
-            .shadow(12.dp, CircleShape, clip = false)
-            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+            .shadow(14.dp, barShape, clip = false)
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(barShape, offsetY = 5.dp, alpha = 0.72f)
+                } else {
+                    Modifier
+                }
+            )
+            .background(barColor, barShape)
+            .then(
+                if (palette != null) {
+                    Modifier.border(2.2.dp, palette.ink, barShape)
+                } else {
+                    Modifier
+                }
+            )
+            .clip(barShape),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -755,13 +834,16 @@ private fun GritBottomNav(
             tabs.forEachIndexed { index, item ->
                 val selected = item.id == current
                 val container by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    targetValue = if (selected) selectedColor else Color.Transparent,
                     animationSpec = tween(260, easing = FastOutSlowInEasing),
                     label = "nav-container"
                 )
+                // Keep the hand-drawn icons colourful while they are resting.
+                // The selected tab still flips to cream on the dark tomato
+                // pill so the active surface stays the strongest contrast.
+                val restingContent = palette?.ink ?: unselectedContentColor
                 val content by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.onPrimary
-                    else MaterialTheme.colorScheme.onPrimaryContainer,
+                    targetValue = if (selected) selectedContentColor else restingContent,
                     animationSpec = tween(220),
                     label = "nav-content"
                 )
@@ -775,12 +857,26 @@ private fun GritBottomNav(
                     "focus" -> if (running) "•" else ""
                     else -> ""
                 }
+                val pillShape = panadoroShape(1000.dp, seed = 40 + index)
                 Surface(
                     onClick = { onSelect(item.id) },
-                    shape = CircleShape,
+                    shape = pillShape,
                     color = container,
                     contentColor = content,
-                    modifier = Modifier.height(buttonSize)
+                    border = if (selected && palette != null) {
+                        BorderStroke(2.dp, palette.cream)
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .height(buttonSize)
+                        .then(
+                            if (selected && palette != null) {
+                                Modifier.panadoroDropShadow(pillShape, offsetY = 3.dp, alpha = 0.55f)
+                            } else {
+                                Modifier
+                            }
+                        )
                 ) {
                     Row(
                         // fillMaxHeight keeps the content vertically centred
@@ -822,7 +918,7 @@ private fun GritBottomNav(
                                                 .height(if (dot) 6.dp else 13.dp)
                                                 .background(
                                                     if (dot) content
-                                                    else MaterialTheme.colorScheme.primary,
+                                                    else palette?.cream ?: MaterialTheme.colorScheme.primary,
                                                     CircleShape
                                                 ),
                                             contentAlignment = Alignment.Center
@@ -830,7 +926,7 @@ private fun GritBottomNav(
                                             if (!dot) {
                                                 Text(
                                                     text = value,
-                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    color = palette?.ink ?: MaterialTheme.colorScheme.onPrimary,
                                                     fontSize = 8.sp,
                                                     lineHeight = 9.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -856,6 +952,7 @@ private fun GritBottomNav(
                                     fontSize = labelSize,
                                     lineHeight = (labelSize.value + 2.5f).sp,
                                     fontWeight = FontWeight.SemiBold,
+                                    fontFamily = displayFamily,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -875,13 +972,29 @@ private fun GritFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(21.dp, seed = 7)
     Surface(
         onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(21.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        shadowElevation = 8.dp
+        modifier = modifier
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 4.2.dp, alpha = 0.75f)
+                } else {
+                    Modifier
+                }
+            )
+            .then(
+                if (palette != null) {
+                    Modifier.border(2.8.dp, palette.ink, shape)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = palette?.orange ?: MaterialTheme.colorScheme.primaryContainer,
+        contentColor = palette?.ink ?: MaterialTheme.colorScheme.onPrimaryContainer,
+        shadowElevation = if (palette != null) 2.dp else 8.dp
     ) {
         AnimatedContent(
             targetState = label to symbol,
@@ -911,7 +1024,7 @@ private fun GritFab(
 @Composable
 private fun GritSplash() {
     val transition = rememberInfiniteTransition(label = "splash")
-    val pulse by transition.animateFloat(
+    val pulse = transition.animateFloat(
         initialValue = 0.94f,
         targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
@@ -920,7 +1033,7 @@ private fun GritSplash() {
         ),
         label = "splashPulse"
     )
-    val drift by transition.animateFloat(
+    val drift = transition.animateFloat(
         initialValue = -6f,
         targetValue = 6f,
         animationSpec = infiniteRepeatable(
@@ -935,28 +1048,38 @@ private fun GritSplash() {
             .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.Center
     ) {
-        AmbientBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            first = MaterialTheme.colorScheme.primary,
-            second = MaterialTheme.colorScheme.tertiary,
-            third = MaterialTheme.colorScheme.secondary
-        )
+        if (LocalPanadoro.current != null) {
+            DoodleBackdrop(Modifier.fillMaxSize())
+        } else {
+            MaterialYouBackdrop(Modifier.fillMaxSize())
+        }
         CompositionLocalProvider(LocalEntranceWindow provides remember { EntranceWindow() }) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
             StaggeredEntry(0) {
-                Box(Modifier.scale(pulse).rotate(drift)) {
-                    ShapeBadge(
-                        symbol = "local_fire_department",
-                        shapeName = "Cookie12Sided",
-                        container = MaterialTheme.colorScheme.primary,
-                        content = MaterialTheme.colorScheme.onPrimary,
-                        size = 88.dp,
-                        iconSize = 44.dp,
-                        filled = true
-                    )
+                Box(
+                    Modifier.graphicsLayer {
+                        val p = pulse.value
+                        scaleX = p
+                        scaleY = p
+                        rotationZ = drift.value
+                    }
+                ) {
+                    if (LocalPanadoro.current != null) {
+                        PanadoroSticker(size = 112.dp, seed = 4)
+                    } else {
+                        ShapeBadge(
+                            symbol = "local_fire_department",
+                            shapeName = "Cookie12Sided",
+                            container = MaterialTheme.colorScheme.primary,
+                            content = MaterialTheme.colorScheme.onPrimary,
+                            size = 88.dp,
+                            iconSize = 44.dp,
+                            filled = true
+                        )
+                    }
                 }
             }
             StaggeredEntry(1) {
@@ -964,7 +1087,8 @@ private fun GritSplash() {
                     text = "Panadoro",
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 30.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null
                 )
             }
             StaggeredEntry(2) {

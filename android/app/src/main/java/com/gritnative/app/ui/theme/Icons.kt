@@ -121,6 +121,19 @@ fun Symbol(
     color: Color = LocalContentColor.current,
     filled: Boolean = false
 ) {
+    // In the Panadoro skin the Material Symbols font is never painted: every
+    // glyph comes from the hand-drawn set instead, including picker choices,
+    // status badges and buttons. Classic themes keep the font below.
+    if (LocalPanadoro.current != null) {
+        HandDrawnSymbol(
+            name = name,
+            modifier = modifier,
+            size = size,
+            color = color,
+            filled = filled
+        )
+        return
+    }
     val cp = codeFor(name)
     val nudge = opticalOffsets[name] ?: (0f to 0f)
     Box(

@@ -73,8 +73,11 @@ import com.gritnative.app.ui.components.SegmentedSelector
 import com.gritnative.app.ui.components.ShapeBadge
 import com.gritnative.app.ui.components.StaggeredEntry
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.gritShape
 import com.gritnative.app.ui.theme.lerpColor
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import com.gritnative.app.ui.theme.tagColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -146,14 +149,25 @@ fun RanksScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalTopBarInset.current, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "hero") {
             StaggeredEntry(0) {
+                val palette = LocalPanadoro.current
+                val heroShape = panadoroShape(28.dp, seed = 20)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (palette != null) {
+                                Modifier
+                                    .panadoroDropShadow(heroShape, offsetY = 4.dp, alpha = 0.35f)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    shape = heroShape,
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 ) {
@@ -186,7 +200,8 @@ fun RanksScreen(
                                 text = "Focus ranks",
                                 fontSize = 20.sp,
                                 lineHeight = 24.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null
                             )
                             Text(
                                 text = if (signedIn) {
@@ -245,9 +260,10 @@ fun RanksScreen(
             StaggeredEntry(1) {
                 SegmentedSelector(
                     options = listOf(
-                        SegmentOption(LeaderboardPeriod.DAY, "Today", "today"),
-                        SegmentOption(LeaderboardPeriod.WEEK, "Week", "date_range"),
-                        SegmentOption(LeaderboardPeriod.MONTH, "Month", "event")
+                        SegmentOption(LeaderboardPeriod.DAY, "Today"),
+                        SegmentOption(LeaderboardPeriod.WEEK, "Week"),
+                        SegmentOption(LeaderboardPeriod.MONTH, "Month"),
+                        SegmentOption(LeaderboardPeriod.ALL, "All time")
                     ),
                     selected = period,
                     onSelect = { periodName = it.name }
@@ -394,7 +410,7 @@ fun RanksScreen(
                     GritPanel {
                         CardHeader(
                             title = "Public tags",
-                            subtitle = "Flip a tag on to share its focus time for today, this week and this month."
+                            subtitle = "Flip a tag on to share its focus time for the selected period."
                         )
                         Spacer(Modifier.height(6.dp))
                         if (ownTags.isEmpty()) {
@@ -511,11 +527,25 @@ private fun PodiumCard(
     val topTag = entry.tags.maxByOrNull { it.seconds(period) }
     val accent = topTag?.let { tagColors(leaderboardTag(it)).accent }
         ?: MaterialTheme.colorScheme.primary
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(22.dp, seed = 30 + rank)
     Surface(
-        modifier = modifier.height(height),
-        shape = RoundedCornerShape(22.dp),
+        modifier = modifier
+            .height(height)
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 4.dp, alpha = 0.42f)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
         color = lerpColor(MaterialTheme.colorScheme.surfaceContainerLow, medal, 0.08f),
-        border = if (isYou) BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)) else null,
+        border = when {
+            palette != null -> BorderStroke(2.6.dp, palette.cream)
+            isYou -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.7f))
+            else -> null
+        },
         shadowElevation = if (rank == 1) 8.dp else 0.dp
     ) {
         Column(
@@ -566,12 +596,6 @@ private fun PodiumCard(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )
-            Text(
-                text = period.label.lowercase(),
-                color = Grit.colors.subtext,
-                fontSize = 8.5.sp,
-                maxLines = 1
-            )
             if (isYou) {
                 Text(
                     text = "You",
@@ -597,12 +621,26 @@ private fun RankRow(
     val accent = topTag?.let { tagColors(leaderboardTag(it)).accent }
         ?: MaterialTheme.colorScheme.primary
     val share = (seconds.toFloat() / maxSeconds.toFloat()).coerceIn(0f, 1f)
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(18.dp, seed = 50 + rank)
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 3.dp, alpha = 0.36f)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
         color = if (isYou) lerpColor(MaterialTheme.colorScheme.surfaceContainerLow, accent, 0.09f)
         else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (isYou) BorderStroke(1.dp, accent.copy(alpha = 0.45f)) else null
+        border = when {
+            palette != null -> BorderStroke(2.4.dp, palette.cream)
+            isYou -> BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+            else -> null
+        }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
@@ -660,8 +698,7 @@ private fun RankRow(
                     minFraction = 0.02f
                 )
                 Text(
-                    text = "${entry.tags.size} public ${if (entry.tags.size == 1) "tag" else "tags"} · " +
-                        "${period.label.lowercase()}",
+                    text = "${entry.tags.size} public ${if (entry.tags.size == 1) "tag" else "tags"}",
                     color = Grit.colors.subtext,
                     fontSize = 9.sp,
                     maxLines = 1

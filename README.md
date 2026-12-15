@@ -10,13 +10,40 @@ Panadoro is inspired by **[Grit](https://github.com/shub39/Grit)** and
 This repository holds the three clients that share the same Firebase backend:
 
 - **Android** (`android/`) — Kotlin/Jetpack Compose APK with a launch login,
-  permanent session, Ranks and a full motion pass. **2.0.0** brings the new
-  hero cards, Titan One app font, the tomato artwork icon and the
-  `com.panadoro.app` application id.
+  permanent session, Ranks and a full motion pass. **2.2.0** brings the
+  DynaPuff display font, the smooth lazy Stats page with live card previews,
+  collapsible per-tag and per-habit graphs, rebuilt resizable widgets with a
+  transparency dial, and ringer-aware completion alarms.
 - **Quickshell** (`quickshell/`) — the desktop Panadoro app inside the ii shell.
 - **Web** (`web/`) — the same app in a browser, installed at
   **https://panadoro.web.app**. Flat responsive UI, English/Arabic (RTL),
   skeleton loading and DOM-morphing renders so live sync does not flicker.
+
+A **self-hosted edition** of the Android app and its own server live in a
+separate repository: [ADH787/panadoro-selfhosted](https://github.com/ADH787/panadoro-selfhosted).
+
+## 2.2.0 highlights (Android)
+
+- DynaPuff replaces Titan One as the app-wide display font (system font still
+  selectable); the Tomato colour profile was removed.
+- Stats: reordering cards now shows a live preview with the card following
+  the finger and neighbours gliding aside; every tag card in "Consistency by
+  tag" can be dragged on its own and its order is saved. Cards load lazily and
+  aggregates are memoized, so the page opens much faster. The graph toggle
+  collapses each tag's rhythm + 12-week heatmap, every habit gets its own
+  expandable heatmap, and vertical drags scroll the page while horizontal pan
+  and pinch-zoom still work on rhythm charts.
+- Focus: the Panadoro play button matches its neighbours, the wavy ring has no
+  straight track/outline showing behind it while running, and the clock ticks
+  once per second instead of four times.
+- Login uses a Material You tonal backdrop in classic themes; Settings sections
+  are collapsible with summary lines and the blank icon glyphs are fixed.
+- Widgets were rebuilt from scratch: responsive layouts, resize support, working
+  quick actions, per-second live countdown via a native Chronometer, and a
+  Widget transparency slider (0–100%) in Settings.
+- Completion alarms follow the phone's ringer mode: ring when normal, vibrate
+  only in vibrate mode, silent when silenced.
+- Build version is 2.2.0 (versionCode 41).
 
 ## 2.0.0 highlights
 

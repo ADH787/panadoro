@@ -1,8 +1,142 @@
-# Panadoro 2.0.0
+# Panadoro 2.2.0
 
 Native Kotlin/Jetpack Compose build of the merged Panadoro habit tracker and
 Tomato focus timer. The UI data model and Firebase wire format are compatible
 with the quickshell app, so both clients stay in sync.
+
+There are two editions built from this source tree:
+
+| Edition | Flavor | Application id | Backend |
+| --- | --- | --- | --- |
+| Panadoro | `firebase` | `com.panadoro.app` | Firebase Auth + Firestore |
+| Panadoro Self-hosted | `selfhosted` | `com.panadoro.app.selfhosted` | your own `server/panadoro_server.py` |
+
+```bash
+JAVA_HOME=/path/to/jdk ./gradlew :app:assembleFirebaseRelease
+JAVA_HOME=/path/to/jdk ./gradlew :app:assembleSelfhostedRelease
+# APKs: app/build/outputs/apk/{firebase,selfhosted}/release/
+```
+
+The self-hosted edition lives in its own repository:
+**https://github.com/ADH787/panadoro-selfhosted** (source, server and APK).
+The server is `server/panadoro_server.py` there; see `server/README.md`.
+
+## What's new in 2.2.0
+
+- **Stats loads fast and scrolls smoothly.** The six cards now sit in a lazy
+  list, every aggregate is computed once per store/range change, per-card
+  staged entrance delays are gone, and the heatmap is one Canvas draw instead
+  of ~90 composables. Heatmap and session splitting no longer re-scan every
+  session for every day.
+- **Stats card reordering has a live preview.** Long-press a handle, drag the
+  card: it follows your finger while the cards it passes glide aside, and the
+  card settles into its new slot on release. Each tag card inside
+  "Consistency by tag" has its own handle and its own saved order.
+- **Focus and consistency graphs collapse.** Every tag card has a
+  Show/Hide graphs chip (rhythm + 12-week heatmap); every habit in Habit
+  consistency has its own expandable 12-week heatmap. The drag handle no
+  longer overlaps the "Consistency by tag" heading.
+- **Rhythm charts cooperate with scrolling.** Vertical drags over a chart
+  scroll the Stats page; horizontal drags pan the chart and two-finger
+  pinches zoom it.
+- **Focus stage fixes.** The Panadoro play button now uses the same ink rim
+  and soft elevation as its two neighbours; while a timer runs the wavy track
+  and ink outline follow the same wave as the progress arc, so no straight
+  ring shows behind the squiggle. Ring paths are reused and the clock ticks
+  once per second instead of four times.
+- **DynaPuff is the app-wide display font** (variable weight 400–700),
+  replacing Titan One, with the phone's system face still selectable. The
+  "Tomato" colour-profile option is gone.
+- **Material You sign-in.** The classic themes use a tonal Material You
+  backdrop built from the live colour scheme (and a tonal card), while the
+  Panadoro skin keeps its doodle sky. The logo animation no longer recomposes
+  the whole form.
+- **Collapsible Settings.** Every settings group is a tappable header with a
+  one-line summary and chevron; Appearance, Tabs, Widgets, the server section
+  and the rest open only when needed. The blank Tabs and App font icons were
+  replaced with real glyphs.
+- **Widgets rebuilt from scratch** with responsive layouts, real quick
+  actions (habit check-off and +1 reps, task completion, timer start/pause/
+  skip) and resize support (2×2 up to large tiles, `minResizeWidth/Height`
+  70dp). New **Widget transparency** slider in Settings (0–100%).
+  - The Focus widget shows a native `Chronometer` while running, so its
+    countdown ticks every second on the launcher without per-second app wakeups.
+- **Alarm follows the ringer mode.** Normal mode rings; vibrate mode only
+  vibrates (foreground ring and background/fallback alarm alike); silent mode
+  stays quiet. DND-while-focusing still lets the session alarm sound/vibrate.
+- **Self-hosted edition + server.** A second build (`selfhosted` flavor)
+  talks only to the bundled single-file Python server (SQLite, PBKDF2
+  passwords, rotating hashed tokens, conflict-safe sync and leaderboard).
+  Settings include server URL, Save & test, self-signed certificate trust,
+  background sync interval, account sign-in/up/out, live sync, display name
+  and the rest of the app's settings. See `server/README.md` and
+  `server/.env.example` for Docker, systemd and every server setting.
+- Build version is 2.2.0 (versionCode 41).
+
+## What's new in 2.1.3
+
+- Every visible line of text now carries a black marker outline in the
+  Panadoro skin. The outline is sized from the type: small captions get a
+  crisp 1.4 dp ink edge and the 44 sp headings get a bold 3.6 dp edge.
+- The timer ring and its cycle dots now have the same black ink edge, so the
+  progress bar reads as a drawn object instead of a coloured stroke.
+- The top bar is a fading overlay now: the header keeps its old measured
+  height, but its surface fades from the theme colour at the title down to
+  transparent at the bottom, so page content scrolls underneath and emerges
+  through the fade. The bar is 8 dp shorter than before and page top padding
+  equals its measured height, so the first card starts exactly at the sharp
+  bottom edge of the fade — no overlap, no pre-faded card at rest — while
+  every type size is unchanged.
+- The Habits and Tasks hero cards now show one quadrant of the slightly enlarged
+  scalloped sticker in the top-left corner; it only spins, instead of drifting
+  and breathing through the card.
+- Classic System, Light and Dark themes still use plain Material text and
+  keep their original progress rings.
+- Build version is 2.1.3 (versionCode 29).
+
+## What's new in 2.1.2
+
+- The Material Symbols font is gone from the Panadoro skin. Every in-app
+  glyph — the five tabs, settings gear, back arrow, add/check/delete, timer
+  controls, focus/tag badges, status icons and all sixteen habit-picker
+  choices — is now drawn by hand on the same 24-unit grid, with a black ink
+  underlay and the theme's bright fills.
+- Buttons and cards are real hand-cut silhouettes now: the fill, the clip and
+  the ink/shadow are one shape. There is no separate white outline drawn over
+  a Material rounded rectangle. Bright CTAs get the reference's thick dark
+  rim and offset shadow; dark cards keep a single cream marker edge.
+- The selected tab is a dark tomato pill with a cream hand-drawn edge; the
+  top-bar gear/back buttons are tan stickers with black glyphs, matching the
+  Focus reference. The three Focus controls are true circles with the same
+  puffy shadow, and the timer ring floats on a soft shadow.
+- Card, chip, field and sheet outlines were re-laid so the marker path follows
+  the actual silhouette; the wobble no longer gets sliced off at corners.
+- Build version is 2.1.2 (versionCode 28).
+
+## What's new in 2.1.1
+
+- The Panadoro theme now greets you with the tomato reading artwork as a
+  hand-cut sticker on the splash and sign-in screens, matching the launcher
+  icon instead of the generic flame badge.
+- The resting navigation icons keep the theme's bright tomato-leaf colours:
+  tangerine for Habits, green for Focus and lemon for Ranks.
+- The palette chip that used to be called “Panadoro” under Color profile is
+  now called “Tomato”, so there is only one Panadoro choice — the full skin.
+  While the skin is active its font, palette and AMOLED controls are hidden
+  because the skin owns those choices; switching back to System, Light or
+  Dark brings them straight back.
+- The classic System, Light and Dark themes are unchanged. Choose any of them
+  under Appearance → Theme to leave the skin; the choice is saved immediately.
+- Build version is 2.1.1 (versionCode 27).
+
+## What's new in 2.1.0
+
+- Appearance → Theme now has a fourth choice: **Panadoro**, the hand-drawn
+  cartoon skin. It uses a deep-navy paper, tomato-red stage, tangerine buttons,
+  cream ink, wobbling sticker outlines, marker headings, a hand-printed body
+  face and a playful animated doodle background. Everything else — habits,
+  tasks, focus, stats, ranks, sync and widgets — works exactly as before.
+- Classic System, Light and Dark themes are untouched.
 
 ## What's new in 2.0.0
 
@@ -275,11 +409,3 @@ change is re-pulled instead of overwritten. Every record has `updatedAt` and a
 deletion tombstone, so edits from two devices are merged instead of overwriting
 each other. The ID and refresh tokens are encrypted with an Android-keystore
 AES/GCM key and are never stored in the APK.
-
-## License
-
-Copyright (C) 2026 ADH787.
-
-The Android client is part of Panadoro and is released under the
-[GNU General Public License version 3](../LICENSE) (GPL-3.0-only). See
-[CONTRIBUTORS.md](../CONTRIBUTORS.md) for the people who built it.

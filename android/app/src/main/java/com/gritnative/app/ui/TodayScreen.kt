@@ -37,6 +37,7 @@ import com.gritnative.app.ui.components.RoundIconButton
 import com.gritnative.app.ui.components.StaggeredEntry
 import com.gritnative.app.ui.components.TagChip
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import java.time.LocalTime
 
 @Composable
@@ -70,10 +71,11 @@ fun TodayScreen(
     val doneHabits = scheduled.count { store.habitDoneEffective(it, today, weekStartMonday) }
     val allDone = totalHabits > 0 && doneHabits == totalHabits
     val greeting = greetingFor(LocalTime.now().hour) + "."
+    val palette = LocalPanadoro.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalTopBarInset.current, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         item(key = "hero") {
@@ -82,12 +84,21 @@ fun TodayScreen(
                     title = greeting,
                     done = doneHabits,
                     total = totalHabits,
-                    container = if (allDone) Grit.colors.successContainer
-                    else MaterialTheme.colorScheme.tertiaryContainer,
-                    onContainer = if (allDone) Grit.colors.onSuccessContainer
-                    else MaterialTheme.colorScheme.onTertiaryContainer,
-                    accent = if (allDone) Grit.colors.success
-                    else MaterialTheme.colorScheme.tertiary,
+                    container = when {
+                        allDone -> Grit.colors.successContainer
+                        palette != null -> palette.red
+                        else -> MaterialTheme.colorScheme.tertiaryContainer
+                    },
+                    onContainer = when {
+                        allDone -> Grit.colors.onSuccessContainer
+                        palette != null -> palette.cream
+                        else -> MaterialTheme.colorScheme.onTertiaryContainer
+                    },
+                    accent = when {
+                        allDone -> Grit.colors.success
+                        palette != null -> palette.orange
+                        else -> MaterialTheme.colorScheme.tertiary
+                    },
                     shapeName = "Cookie12Sided",
                     wavy = totalHabits > 0 && !allDone
                 )

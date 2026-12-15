@@ -1,6 +1,11 @@
 package com.gritnative.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -12,6 +17,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +51,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +64,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -68,16 +76,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gritnative.app.R
 import com.gritnative.app.data.Category
 import com.gritnative.app.data.Habit
 import com.gritnative.app.data.Store
@@ -100,12 +113,15 @@ import com.gritnative.app.data.weeklyHabitStreak
 import com.gritnative.app.ui.theme.AccentColors
 import com.gritnative.app.ui.theme.Grit
 import com.gritnative.app.ui.theme.GritShapeNames
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
 import com.gritnative.app.ui.theme.accentColors
 import com.gritnative.app.ui.theme.categoryColors
 import com.gritnative.app.ui.theme.gritShape
 import com.gritnative.app.ui.theme.lerpColor
 import com.gritnative.app.ui.theme.mostReadable
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import com.gritnative.app.ui.theme.tagColors
 
 // ── Surfaces ────────────────────────────────────────────────────────────
@@ -117,11 +133,17 @@ fun GritCard(
     borderColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(24.dp, seed = 1)
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(24.dp),
+        shape = shape,
         color = color,
-        border = borderColor?.let { BorderStroke(1.dp, it) }
+        border = when {
+            palette != null -> BorderStroke(3.dp, palette.cream)
+            borderColor != null -> BorderStroke(1.dp, borderColor)
+            else -> null
+        }
     ) {
         Column(content = content)
     }
@@ -140,14 +162,56 @@ fun ShapeBadge(
     filled: Boolean = false
 ) {
     val shape = gritShape(shapeName)
+    val palette = LocalPanadoro.current
     Box(
         modifier = modifier
             .size(size)
             .rotate(rotation)
-            .background(container, shape),
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 3.dp, alpha = 0.55f)
+                } else {
+                    Modifier
+                }
+            )
+            .background(container, shape)
+            .then(
+                if (palette != null) Modifier.border(3.dp, palette.ink, shape) else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
         Symbol(symbol, size = iconSize, color = content, filled = filled)
+    }
+}
+
+/**
+ * The app's tomato artwork as a hand-cut sticker. It is only drawn in the
+ * Panadoro skin, where the splash and sign-in screens use it instead of the
+ * generic flame badge so the first thing you see is the mascot itself.
+ */
+@Composable
+fun PanadoroSticker(
+    modifier: Modifier = Modifier,
+    size: Dp = 96.dp,
+    seed: Int = 0
+) {
+    val palette = LocalPanadoro.current ?: return
+    val shape = panadoroShape(size * 0.27f, seed)
+    Box(
+        modifier = modifier
+            .size(size)
+            .shadow(10.dp, shape, clip = false)
+            .panadoroDropShadow(shape, offsetY = 3.5.dp, alpha = 0.42f)
+            .background(palette.orange, shape)
+            .border(3.dp, palette.ink, shape)
+            .clip(shape)
+    ) {
+        Image(
+            painter = painterResource(R.drawable.panadoro_icon),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -166,13 +230,20 @@ fun HeroCard(
     // Do not clip a wide hero with a Material polygon: those polygons are
     // normalised for square badges and become distorted when stretched across
     // the full width. Keep the expressive shape for the square icon badge and
-    // use a large rounded corner for the surface itself.
-    val shape = RoundedCornerShape(30.dp)
+    // use a large hand-cut surface for the card itself.
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(30.dp, seed = title.hashCode())
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (palette != null) Modifier.panadoroDropShadow(shape, offsetY = 5.dp) else Modifier
+            )
+            .background(container, shape)
+            .then(
+                if (palette != null) Modifier.border(3.dp, palette.ink, shape) else Modifier
+            )
             .clip(shape)
-            .background(container)
     ) {
         // A quiet watermark tucked fully inside the card, away from the edges.
         Box(
@@ -243,74 +314,57 @@ fun HeroBanner(
     modifier: Modifier = Modifier,
     wavy: Boolean = total > 0 && done < total
 ) {
-    val cardShape = RoundedCornerShape(30.dp)
+    val cardShape = panadoroShape(30.dp, seed = 2)
+    val palette = LocalPanadoro.current
+    val badgeAccent = if (palette != null) palette.orange else accent
+    val ringColor = if (palette != null) palette.cream else accent
     val animatedProgress by animateFloatAsState(
         targetValue = if (total > 0) done.toFloat() / total else 0f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 240f),
         label = "hero-progress"
     )
 
-    // A single slow loop: the watermark turns all the way round while it
-    // drifts and breathes, like it is swimming inside the card.
+    // The big scalloped sticker only turns. It is deliberately larger than
+    // the card and parked half outside the top-left corner, so exactly one
+    // quadrant is visible and the rest spins behind the clip.
     val motion = rememberInfiniteTransition(label = "hero-shape")
     val spin by motion.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(52_000, easing = LinearEasing),
+            animation = tween(30_000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "hero-spin"
-    )
-    // Linear travel plus Reverse gives the crisp turn-around of a bounce the
-    // instant the shape reaches an edge, rather than easing through it.
-    val driftX by motion.animateFloat(
-        initialValue = 0f,
-        targetValue = -28f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(7_200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hero-drift-x"
-    )
-    val driftY by motion.animateFloat(
-        initialValue = -5f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(9_600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hero-drift-y"
-    )
-    val breathe by motion.animateFloat(
-        initialValue = 0.98f,
-        targetValue = 1.02f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(11_000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "hero-breathe"
     )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(cardShape, offsetY = 5.dp)
+                } else {
+                    Modifier
+                }
+            )
+            .background(container, cardShape)
+            .then(
+                if (palette != null) Modifier.border(3.dp, palette.ink, cardShape) else Modifier
+            )
             .clip(cardShape)
-            .background(container)
     ) {
+        if (palette != null) {
+            CardDoodles(Modifier.matchParentSize(), color = palette.cream, seed = 2)
+        }
+        val watermarkSize = 120.dp
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 1.dp, top = 5.dp, bottom = 5.dp)
-                .size(104.dp)
-                .graphicsLayer {
-                    rotationZ = spin
-                    translationX = driftX.dp.toPx()
-                    translationY = driftY.dp.toPx()
-                    scaleX = breathe
-                    scaleY = breathe
-                }
-                .background(accent.copy(alpha = 0.10f), gritShape(shapeName))
+                .align(Alignment.TopStart)
+                .offset(x = -watermarkSize / 2, y = -watermarkSize / 2)
+                .size(watermarkSize)
+                .graphicsLayer { rotationZ = spin }
+                .background(badgeAccent.copy(alpha = 0.10f), gritShape(shapeName))
         )
 
         Row(
@@ -329,13 +383,21 @@ fun HeroBanner(
                 fontSize = 26.sp,
                 lineHeight = 31.sp,
                 fontWeight = FontWeight.SemiBold,
+                fontFamily = if (palette != null) Grit.displayFamily else null,
+                style = if (palette != null) {
+                    LocalTextStyle.current.copy(
+                        shadow = Shadow(palette.ink, Offset(2f, 3f), 0f)
+                    )
+                } else {
+                    LocalTextStyle.current
+                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             WavyRing(
                 progress = animatedProgress,
                 modifier = Modifier.size(78.dp),
-                color = accent,
+                color = ringColor,
                 track = onContainer.copy(alpha = 0.16f),
                 strokeWidth = 6.dp,
                 amplitude = 1.6.dp,
@@ -367,10 +429,23 @@ fun StatTile(
     onContainer: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     flame: Boolean = false
 ) {
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(22.dp, seed = label.hashCode())
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        modifier = modifier.then(
+            if (palette != null) {
+                Modifier.panadoroDropShadow(shape, offsetY = 3.dp, alpha = 0.28f)
+            } else {
+                Modifier
+            }
+        ),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (palette != null) {
+            BorderStroke(2.6.dp, palette.cream)
+        } else {
+            null
+        }
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -453,7 +528,8 @@ fun SectionTitle(title: String, modifier: Modifier = Modifier, trailing: (@Compo
             color = MaterialTheme.colorScheme.onSurface,
             fontSize = 22.sp,
             lineHeight = 27.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null
         )
         trailing?.invoke()
     }
@@ -501,7 +577,17 @@ fun TagChip(
     enabled: Boolean = true
 ) {
     val colors = tagColors(tag)
-    val shape = if (selected) RoundedCornerShape(16.dp) else CircleShape
+    val palette = LocalPanadoro.current
+    val shape = if (selected) {
+        panadoroShape(16.dp, seed = tag.id.hashCode())
+    } else {
+        panadoroShape(1000.dp, seed = tag.id.hashCode())
+    }
+    val border = when {
+        palette == null -> null
+        selected -> null
+        else -> BorderStroke(2.2.dp, palette.cream)
+    }
     val container by animateColorAsState(
         targetValue = if (selected) colors.container else colors.softContainer,
         animationSpec = tween(280),
@@ -520,10 +606,23 @@ fun TagChip(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 36.dp),
+        modifier = modifier
+            .heightIn(min = 36.dp)
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(
+                        shape = shape,
+                        offsetY = if (selected) 2.5.dp else 2.dp,
+                        alpha = if (selected) 0.42f else 0.26f
+                    )
+                } else {
+                    Modifier
+                }
+            ),
         shape = shape,
         color = container,
-        contentColor = contentColor
+        contentColor = contentColor,
+        border = border
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -575,12 +674,27 @@ fun FormChip(
     symbol: String? = null,
     accent: Color = MaterialTheme.colorScheme.primary
 ) {
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(1000.dp, seed = label.hashCode())
     Surface(
         onClick = onClick,
-        modifier = modifier,
-        shape = CircleShape,
+        modifier = modifier.then(
+            if (palette != null) {
+                Modifier.panadoroDropShadow(
+                    shape = shape,
+                    offsetY = 2.dp,
+                    alpha = if (selected) 0.4f else 0.24f
+                )
+            } else {
+                Modifier
+            }
+        ),
+        shape = shape,
         color = if (selected) accent.copy(alpha = 0.18f) else Grit.colors.field,
-        contentColor = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant
+        contentColor = if (selected) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+        border = if (palette == null) null
+        else if (selected) null
+        else BorderStroke(2.2.dp, palette.cream)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
@@ -605,14 +719,20 @@ fun RoundIconButton(
     enabled: Boolean = true,
     filled: Boolean = false
 ) {
+    val palette = LocalPanadoro.current
+    // Round controls stay truly circular; the ink edge is what gives them the
+    // comic sticker weight now.
+    val shape = CircleShape
     Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.size(size),
-        shape = CircleShape,
+        shape = shape,
         color = container,
         contentColor = content,
-        tonalElevation = 0.dp
+        border = if (palette != null) BorderStroke(2.4.dp, palette.ink) else null,
+        tonalElevation = 0.dp,
+        shadowElevation = if (palette != null) 2.dp else 0.dp
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Symbol(symbol, size = iconSize, color = if (enabled) content else content.copy(alpha = 0.4f), filled = filled)
@@ -703,6 +823,8 @@ fun GritField(
     trailing: (@Composable () -> Unit)? = null
 ) {
     val scheme = MaterialTheme.colorScheme
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(16.dp, seed = caption.hashCode())
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
@@ -720,14 +842,15 @@ fun GritField(
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
         visualTransformation = visualTransformation,
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Grit.colors.field.copy(alpha = 0.55f),
-            unfocusedContainerColor = Grit.colors.field.copy(alpha = 0.55f),
-            unfocusedBorderColor = Color.Transparent,
-            focusedBorderColor = scheme.primary.copy(alpha = 0.6f),
+            focusedContainerColor = if (palette != null) palette.surface else Grit.colors.field.copy(alpha = 0.55f),
+            unfocusedContainerColor = if (palette != null) palette.surface else Grit.colors.field.copy(alpha = 0.55f),
+            unfocusedBorderColor = if (palette != null) palette.cream.copy(alpha = 0.72f) else Color.Transparent,
+            focusedBorderColor = if (palette != null) palette.orange else scheme.primary.copy(alpha = 0.6f),
             unfocusedLabelColor = scheme.onSurfaceVariant,
-            focusedLabelColor = scheme.primary
+            focusedLabelColor = if (palette != null) palette.orange else scheme.primary,
+            cursorColor = if (palette != null) palette.orange else scheme.primary
         )
     )
 }
@@ -906,6 +1029,7 @@ fun HabitCard(
 ) {
     val category: Category = store.categoryById(habit.categoryId)
     val colors = categoryColors(category)
+    val hand = LocalPanadoro.current
     val weekly = habit.weeklyTimes > 0
     val weekDaysDone = if (weekly) {
         store.weekDoneDays(habit, weekStartOf(dateKey(), weekStartMonday))
@@ -947,13 +1071,15 @@ fun HabitCard(
         animationSpec = tween(320),
         label = "habit-badge-color"
     )
+    val toggleFill = if (hand != null) hand.green else colors.accent
+    val toggleInk = if (hand != null) hand.ink else doneContent
     val toggleColor by animateColorAsState(
-        targetValue = if (done) colors.accent else Color.Transparent,
+        targetValue = if (done) toggleFill else Color.Transparent,
         animationSpec = tween(260),
         label = "habit-toggle-color"
     )
     val toggleContent by animateColorAsState(
-        targetValue = if (done) doneContent else colors.accent,
+        targetValue = if (done) toggleInk else colors.accent,
         animationSpec = tween(260),
         label = "habit-toggle-content"
     )
@@ -963,11 +1089,21 @@ fun HabitCard(
         label = "habit-toggle-scale"
     )
 
+    val shape = panadoroShape(22.dp, seed = habit.id.hashCode())
     Surface(
         onClick = onEdit,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = container
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (hand != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 3.2.dp, alpha = 0.34f)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = container,
+        border = if (hand != null) BorderStroke(2.6.dp, hand.ink) else null
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -1095,7 +1231,6 @@ fun HabitWeek(
                     .background(bg)
                     .then(
                         if (isToday) Modifier.border(1.5.dp, accent, RoundedCornerShape(8.dp))
-                        else if (scheduled && !done && !future) Modifier.border(1.dp, Grit.colors.outlineStrong.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                         else Modifier
                     )
                     .clickable(enabled = scheduled && !future) { onDayClick(key) }
@@ -1125,11 +1260,33 @@ fun HabitWeek(
 @Composable
 fun CategoryChip(category: Category, selected: Boolean, onClick: () -> Unit, count: String = "") {
     val colors = categoryColors(category)
+    val palette = LocalPanadoro.current
+    val shape = if (selected) {
+        panadoroShape(14.dp, seed = category.id.hashCode())
+    } else {
+        panadoroShape(1000.dp, seed = category.id.hashCode())
+    }
     Surface(
         onClick = onClick,
-        shape = if (selected) RoundedCornerShape(14.dp) else CircleShape,
-        color = if (selected) colors.container else Grit.colors.field.copy(alpha = 0.7f),
-        contentColor = if (selected) colors.onContainer else MaterialTheme.colorScheme.onSurface
+        modifier = Modifier.then(
+            if (palette != null) {
+                Modifier.panadoroDropShadow(
+                    shape = shape,
+                    offsetY = if (selected) 2.5.dp else 1.8.dp,
+                    alpha = if (selected) 0.42f else 0.22f
+                )
+            } else {
+                Modifier
+            }
+        ),
+        shape = shape,
+        color = if (selected) colors.container else (palette?.surface ?: Grit.colors.field.copy(alpha = 0.7f)),
+        contentColor = if (selected) colors.onContainer else MaterialTheme.colorScheme.onSurface,
+        border = if (palette != null && !selected) {
+            BorderStroke(2.2.dp, palette.cream)
+        } else {
+            null
+        }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1216,24 +1373,55 @@ fun GritButton(
         }
     }
     val padding = PaddingValues(horizontal = 18.dp, vertical = 11.dp)
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(1000.dp, seed = 14)
+    val shadow = if (palette != null) {
+        when (style) {
+            GritButtonStyle.FILLED -> Modifier.panadoroDropShadow(shape, offsetY = 4.dp, alpha = 0.75f)
+            GritButtonStyle.TONAL, GritButtonStyle.OUTLINED ->
+                Modifier.panadoroDropShadow(shape, offsetY = 2.8.dp, alpha = 0.42f)
+            GritButtonStyle.TEXT -> Modifier
+        }
+    } else {
+        Modifier
+    }
+    val subtleBorder = if (palette != null &&
+        (style == GritButtonStyle.TONAL || style == GritButtonStyle.OUTLINED)
+    ) {
+        BorderStroke(2.6.dp, palette.cream)
+    } else {
+        null
+    }
     when (style) {
         GritButtonStyle.FILLED -> Button(
             onClick = onClick,
-            modifier = modifier.heightIn(min = 46.dp),
+            modifier = (modifier.then(shadow))
+                .heightIn(min = 46.dp)
+                .then(
+                    if (palette != null) {
+                        Modifier.border(2.8.dp, palette.ink, shape)
+                    } else {
+                        Modifier
+                    }
+                ),
             enabled = enabled,
-            shape = CircleShape,
+            shape = shape,
             contentPadding = padding,
             colors = if (danger) ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError
+            ) else if (palette != null) ButtonDefaults.buttonColors(
+                containerColor = palette.orange,
+                contentColor = palette.ink
             ) else ButtonDefaults.buttonColors()
         ) { content() }
 
         GritButtonStyle.TONAL -> FilledTonalButton(
             onClick = onClick,
-            modifier = modifier.heightIn(min = 46.dp),
+            modifier = (modifier.then(shadow)).heightIn(min = 46.dp),
             enabled = enabled,
-            shape = CircleShape,
+            shape = shape,
+            border = subtleBorder,
             contentPadding = padding,
             colors = if (danger) ButtonDefaults.filledTonalButtonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -1243,9 +1431,10 @@ fun GritButton(
 
         GritButtonStyle.OUTLINED -> OutlinedButton(
             onClick = onClick,
-            modifier = modifier.heightIn(min = 46.dp),
+            modifier = (modifier.then(shadow)).heightIn(min = 46.dp),
             enabled = enabled,
-            shape = CircleShape,
+            shape = shape,
+            border = subtleBorder ?: BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             contentPadding = padding,
             colors = if (danger) ButtonDefaults.outlinedButtonColors(
                 contentColor = MaterialTheme.colorScheme.error
@@ -1256,7 +1445,7 @@ fun GritButton(
             onClick = onClick,
             modifier = modifier.heightIn(min = 42.dp),
             enabled = enabled,
-            shape = CircleShape,
+            shape = shape,
             contentPadding = padding,
             colors = if (danger) ButtonDefaults.textButtonColors(
                 contentColor = MaterialTheme.colorScheme.error
@@ -1270,11 +1459,29 @@ fun SettingsSection(
     title: String,
     symbol: String,
     modifier: Modifier = Modifier,
+    collapsible: Boolean = false,
+    initiallyExpanded: Boolean = true,
+    summary: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     StaggeredEntry {
+        var expanded by rememberSaveable(title) {
+            mutableStateOf(!collapsible || initiallyExpanded)
+        }
         Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (collapsible) {
+                            Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { expanded = !expanded }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -1284,25 +1491,65 @@ fun SettingsSection(
                     container = MaterialTheme.colorScheme.primaryContainer,
                     content = MaterialTheme.colorScheme.onPrimaryContainer,
                     size = 34.dp,
-                    iconSize = 17.dp
+                    iconSize = 18.dp
                 )
-                Text(
-                    text = title,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null
+                    )
+                    if (collapsible && !expanded && !summary.isNullOrBlank()) {
+                        Text(
+                            text = summary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
+                            fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null
+                        )
+                    }
+                }
+                if (collapsible) {
+                    Symbol(
+                        if (expanded) "expand_less" else "expand_more",
+                        size = 21.dp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow
+            AnimatedVisibility(
+                visible = !collapsible || expanded,
+                enter = expandVertically(tween(220)) + fadeIn(tween(160)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(120))
             ) {
-                Column(
-                    modifier = Modifier.padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    content = content
-                )
+                val palette = LocalPanadoro.current
+                val shape = panadoroShape(22.dp, seed = title.hashCode())
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (palette != null) {
+                                Modifier.panadoroDropShadow(shape, offsetY = 3.dp, alpha = 0.24f)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    shape = shape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = if (palette != null) {
+                        BorderStroke(2.6.dp, palette.cream)
+                    } else {
+                        null
+                    }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        content = content
+                    )
+                }
             }
         }
     }
@@ -1361,10 +1608,23 @@ fun MiniStatTile(
     onContainer: Color = MaterialTheme.colorScheme.onPrimaryContainer,
     flame: Boolean = false
 ) {
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(20.dp, seed = label.hashCode())
     Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        modifier = modifier.then(
+            if (palette != null) {
+                Modifier.panadoroDropShadow(shape, offsetY = 2.8.dp, alpha = 0.3f)
+            } else {
+                Modifier
+            }
+        ),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (palette != null) {
+            BorderStroke(2.4.dp, palette.cream)
+        } else {
+            null
+        }
     ) {
         Column(modifier = Modifier.padding(11.dp)) {
             ShapeBadge(
@@ -1373,7 +1633,7 @@ fun MiniStatTile(
                 container = container,
                 content = mostReadable(container, listOf(onContainer, MaterialTheme.colorScheme.onSurface)),
                 size = 34.dp,
-                iconSize = 17.dp,
+                iconSize = 19.dp,
                 filled = flame
             )
             Spacer(Modifier.height(8.dp))

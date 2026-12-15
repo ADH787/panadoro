@@ -68,7 +68,8 @@ object FirestoreSync {
                 if (settings.autoSync && AuthService.isSignedIn()) {
                     syncNow(silent = true)
                 }
-                delay(5_000L)
+                val seconds = if (Backend.isSelfHosted) Backend.syncIntervalSec else 5
+                delay(seconds * 1_000L)
             }
         }
     }
@@ -92,7 +93,7 @@ object FirestoreSync {
         try {
             StoreRepository.markSyncMessage(
                 SyncStatus.SYNCING,
-                if (silent) "Syncing in the background…" else "Contacting Firebase…"
+                if (silent) "Syncing in the background…" else "Contacting ${Backend.label}…"
             )
             if (!AuthService.ensureFreshToken()) {
                 // A refresh failure is usually just a dead network. The refresh
@@ -195,6 +196,14 @@ object FirestoreSync {
     }
 
     private fun pull(uid: String, token: String): RemoteDocument {
+        if (Backend.isSelfHosted) {
+            return try {
+                val remote = SelfHostedApi.syncPull(token)
+                RemoteDocument(remote.store, remote.revision, remote.updateTime)
+            } catch (error: SelfHostedApi.HttpError) {
+                throw SyncException(error.message)
+            }
+        }
         val request = Request.Builder()
             .url(documentUrl(uid))
             .header("Accept", "application/json")
@@ -221,7 +230,7 @@ object FirestoreSync {
                 try {
                     json.decodeFromString(Store.serializer(), payloadText)
                 } catch (_: Exception) {
-                    throw SyncException("The Firebase document does not contain a valid Panadoro store")
+                    throw SyncException("The remote document does not contain a valid Panadoro store")
                 }
             }
             return RemoteDocument(
@@ -239,6 +248,10 @@ object FirestoreSync {
         revision: Int,
         payload: String
     ): PushResult {
+        if (Backend.isSelfHosted) {
+            val outcome = SelfHostedApi.syncPush(token, updateTime, revision, payload)
+            return PushResult(outcome.ok, outcome.conflict, outcome.message)
+        }
         val body = JSONObject()
             .put(
                 "fields",
@@ -309,9 +322,9 @@ object FirestoreSync {
     }
 
     private fun networkMessage(error: Exception): String = when (error) {
-        is SocketTimeoutException -> "Firebase did not answer in time"
-        is UnknownHostException -> "Could not reach Firebase"
-        is IOException -> "Could not reach Firebase"
+        is SocketTimeoutException -> "${Backend.label.replaceFirstChar { it.uppercase() }} did not answer in time"
+        is UnknownHostException -> "Could not reach ${Backend.label}"
+        is IOException -> "Could not reach ${Backend.label}"
         else -> error.message?.takeIf { it.isNotBlank() } ?: "Sync failed"
     }
 

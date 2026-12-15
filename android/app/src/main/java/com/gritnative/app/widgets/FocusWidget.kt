@@ -1,31 +1,42 @@
 package com.gritnative.app.widgets
 
+import android.os.SystemClock
+import android.util.TypedValue
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
-import androidx.glance.GlanceModifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
 import com.gritnative.app.R
 import com.gritnative.app.data.AppSettings
 import com.gritnative.app.data.Store
 import com.gritnative.app.data.activeTag
 import com.gritnative.app.data.computeSecondsLeft
+import com.gritnative.app.data.elapsedSecondsExact
+import com.gritnative.app.data.focusMinutesInRange
 import com.gritnative.app.data.formatClock
+import com.gritnative.app.data.formatMinutesShort
 import com.gritnative.app.data.progress
+import com.gritnative.app.data.sessionsInRange
 import com.gritnative.app.data.tagById
 
 class FocusWidget : BaseGritWidget() {
@@ -57,13 +68,18 @@ internal fun FocusWidgetContent(store: Store, colors: WidgetColors) {
         "longBreak" -> "Long break"
         else -> "Focus"
     }
-    val dense = size.height < 150.dp
-    val compact = size.height < 170.dp || size.width < 190.dp
+    val widthDp = size.width.value
+    val heightDp = size.height.value
+    val dense = heightDp < 150f || widthDp < 205f
+    val tiny = heightDp < 118f || widthDp < 150f
+    val compact = heightDp < 185f || widthDp < 215f
+    val roomy = widthDp >= 250f && heightDp >= 230f
     val controlsLabel = if (running) "Pause" else if (timer != null && secondsLeft > 0) "Resume" else "Start"
     val controlsIcon = if (running) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
     val cycle = timer?.let {
         "Cycle ${it.cycle.coerceAtLeast(1)}/${tag?.cycles ?: 4}"
     } ?: (tag?.let { "${it.focusMinutes}m focus" } ?: "Ready")
+    val openAction = openGritAction(context, "focus")
 
     GritWidgetRoot(colors, dense = dense) {
         WidgetHeader(
@@ -71,18 +87,62 @@ internal fun FocusWidgetContent(store: Store, colors: WidgetColors) {
             title = if (timer == null) "Focus" else phase,
             subtitle = tag?.name ?: "Pick a focus tag",
             colors = colors,
-            trailing = if (dense) null else cycle,
-            dense = dense
+            trailing = if (tiny) null else cycle,
+            dense = dense,
+            action = openAction
         )
-        Spacer(GlanceModifier.height(if (dense) 3.dp else if (compact) 6.dp else 10.dp))
-        WidgetText(
-            text = formatClock(secondsLeft),
-            color = if (running) colors.primary else colors.text,
-            size = if (dense) 24.sp else if (compact) 27.sp else 38.sp,
-            weight = androidx.glance.text.FontWeight.Bold
-        )
+        Spacer(GlanceModifier.height(if (dense) 4.dp else 8.dp))
+        val clockSp = when {
+            tiny -> 23f
+            dense -> 26f
+            compact -> 31f
+            roomy -> 46f
+            else -> 38f
+        }
+        if (running && timer != null) {
+            // A real Chronometer ticks the countdown itself every second on
+            // the launcher, so the widget stays live without waking the app
+            // or flooding WorkManager with one update per second.
+            val now = System.currentTimeMillis()
+            val leftMs = (
+                (timer.durationSec.coerceAtLeast(1) - elapsedSecondsExact(timer, now))
+                    .coerceAtLeast(0.0) * 1000.0
+                ).toLong()
+            val clockViews = RemoteViews(context.packageName, R.layout.widget_focus_clock).apply {
+                setChronometer(
+                    R.id.widget_focus_chronometer,
+                    SystemClock.elapsedRealtime() + leftMs,
+                    null,
+                    true
+                )
+                setChronometerCountDown(R.id.widget_focus_chronometer, true)
+                setTextColor(R.id.widget_focus_chronometer, colors.primary.toArgb())
+                setTextViewTextSize(
+                    R.id.widget_focus_chronometer,
+                    TypedValue.COMPLEX_UNIT_SP,
+                    clockSp
+                )
+            }
+            AndroidRemoteViews(
+                remoteViews = clockViews,
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .height((clockSp * 1.22f).dp)
+            )
+        } else {
+            WidgetText(
+                text = formatClock(secondsLeft),
+                color = colors.text,
+                size = clockSp.sp,
+                weight = FontWeight.Bold
+            )
+        }
+        if (heightDp >= 112f) {
+            Spacer(GlanceModifier.height(if (dense) 3.dp else 6.dp))
+            WidgetProgress(progress, colors, height = if (dense) 5.dp else 6.dp)
+        }
         if (!compact) {
-            Spacer(GlanceModifier.height(2.dp))
+            Spacer(GlanceModifier.height(3.dp))
             WidgetText(
                 text = when {
                     timer == null -> "Tap start to begin a session"
@@ -92,12 +152,10 @@ internal fun FocusWidgetContent(store: Store, colors: WidgetColors) {
                 },
                 color = colors.subtext,
                 size = 10.sp,
-                maxLines = 2
+                maxLines = 1
             )
-            Spacer(GlanceModifier.height(8.dp))
-            WidgetProgress(progress, colors)
         }
-        Spacer(GlanceModifier.height(if (dense) 4.dp else if (compact) 7.dp else 10.dp))
+        Spacer(GlanceModifier.height(if (dense) 5.dp else 9.dp))
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -107,51 +165,61 @@ internal fun FocusWidgetContent(store: Store, colors: WidgetColors) {
                 icon = controlsIcon,
                 colors = colors,
                 action = actionRunCallback<ToggleTimerAction>(),
-                height = if (dense) 30.dp else 34.dp
+                height = if (dense) 30.dp else 36.dp
             )
-            if (!compact && timer != null) {
+            if (!tiny && timer != null) {
                 Spacer(GlanceModifier.width(7.dp))
                 WidgetTextAction(
                     label = "Skip",
                     icon = R.drawable.ic_widget_skip,
                     colors = colors,
-                    action = actionRunCallback<SkipTimerAction>()
+                    action = actionRunCallback<SkipTimerAction>(),
+                    height = if (dense) 30.dp else 36.dp
                 )
             }
             Spacer(GlanceModifier.defaultWeight())
-            if (!compact) {
+            if (!tiny) {
                 WidgetTextAction(
                     label = "Open",
                     icon = R.drawable.ic_widget_arrow,
                     colors = colors,
-                    action = openGritAction(context, "focus")
+                    action = openAction,
+                    height = if (dense) 30.dp else 36.dp
                 )
             } else {
                 Row(
                     modifier = GlanceModifier
-                        .height(if (dense) 30.dp else 34.dp)
-                        .cornerRadius(if (dense) 15.dp else 17.dp)
+                        .height(30.dp)
+                        .cornerRadius(15.dp)
                         .background(colors.surfaceHigh)
-                        .clickable(openGritAction(context, "focus"))
-                        .padding(horizontal = 10.dp),
+                        .clickable(openAction)
+                        .padding(horizontal = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     WidgetIcon(R.drawable.ic_widget_arrow, colors.primary, 15.dp)
                 }
             }
         }
-        if (!compact) {
-            // Padding instead of another Spacer keeps the root Column inside
-            // Glance's ten-child limit.
-            WidgetText(
-                text = tag?.let {
-                    "Planned ${it.focusMinutes}m · ${it.breakMinutes}m break · ${it.cycles} cycles"
-                } ?: "Focus sessions stay in your stats.",
-                color = colors.subtext,
-                size = 8.5.sp,
-                modifier = GlanceModifier.padding(top = 4.dp),
-                maxLines = 1
-            )
+        if (roomy) {
+            Spacer(GlanceModifier.height(10.dp))
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WidgetStat(
+                    label = "Focused today",
+                    value = formatMinutesShort(store.focusMinutesInRange(1)),
+                    colors = colors,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+                Spacer(GlanceModifier.width(8.dp))
+                WidgetStat(
+                    label = "Sessions",
+                    value = store.sessionsInRange(1, "focus").size.toString(),
+                    colors = colors,
+                    modifier = GlanceModifier.defaultWeight()
+                )
+            }
         }
     }
 }

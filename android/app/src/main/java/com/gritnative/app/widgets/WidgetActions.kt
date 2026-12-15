@@ -38,6 +38,20 @@ class ToggleHabitAction : ActionCallback {
     }
 }
 
+/** Adds one rep for a habit with a target above one. */
+class IncrementHabitAction : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        val habitId = parameters[HabitIdKey] ?: return
+        prepare(context)
+        StoreRepository.incrementHabitToday(habitId)
+        WidgetUpdater.updateNow(context)
+    }
+}
+
 class ToggleTaskAction : ActionCallback {
     override suspend fun onAction(
         context: Context,

@@ -691,6 +691,13 @@ fun splitSessionByDay(session: FocusSession): List<SessionPart> {
     if (start <= 0 || end <= start) {
         return listOf(SessionPart(dateKey(end), end, end, duration))
     }
+    // Fast path: the vast majority of sessions sit inside one local day. Avoid
+    // the timezone/midnight walk when both ends share a date key.
+    val startKey = dateKey(start)
+    val endKey = dateKey(end)
+    if (startKey == endKey) {
+        return listOf(SessionPart(startKey, start, end, duration))
+    }
     val zone = ZoneId.systemDefault()
     val bounds = ArrayList<Long>()
     bounds.add(start)
@@ -967,16 +974,56 @@ fun Store.focusHeatmapWeeks(
 ): List<HeatCell> {
     val count = weeks.coerceAtLeast(1)
     val start = addDays(todayKey, -weekStartOffset(todayKey, monday) - (count - 1) * 7)
+    // Split each session once into per-day totals, then fill all cells from
+    // that map. The old loop re-split every session for each of the 84 days.
+    val totals = HashMap<String, Long>()
+    for (session in activeSessions) {
+        if (session.phase != "focus") continue
+        if (tagId.isNotEmpty() && session.tagId != tagId) continue
+        for (part in splitSessionByDay(session)) {
+            totals[part.dayKey] = (totals[part.dayKey] ?: 0L) + part.seconds
+        }
+    }
+    val out = ArrayList<HeatCell>(count * 7)
+    for (i in 0 until count * 7) {
+        val key = addDays(start, i)
+        out.add(HeatCell(key, totals[key] ?: 0L, key > todayKey))
+    }
+    return out
+}
+
+/**
+ * Twelve weeks of habit check-ins. Each cell counts how many active habits
+ * were completed on that day (or 1/0 when [habitId] names one habit).
+ */
+fun Store.habitHeatmapWeeks(
+    weeks: Int,
+    habitId: String = "",
+    todayKey: String = dateKey(),
+    monday: Boolean = true
+): List<HeatCell> {
+    val count = weeks.coerceAtLeast(1)
+    val start = addDays(todayKey, -weekStartOffset(todayKey, monday) - (count - 1) * 7)
+    val tracked = if (habitId.isNotEmpty()) {
+        listOfNotNull(habitById(habitId))
+    } else {
+        activeHabits
+    }
+    val targets = tracked.associate { it.id to it.target.coerceAtLeast(1) }
+    // Index completed entries once instead of scanning the whole entry list
+    // for every cell and every habit.
+    val done = HashSet<String>()
+    for (entry in entries) {
+        if (entry.deleted) continue
+        val target = targets[entry.habitId] ?: continue
+        if (entry.value >= target) done.add(entry.habitId + "|" + entry.date)
+    }
     val out = ArrayList<HeatCell>(count * 7)
     for (i in 0 until count * 7) {
         val key = addDays(start, i)
         var value = 0L
-        for (session in activeSessions) {
-            if (session.phase != "focus") continue
-            if (tagId.isNotEmpty() && session.tagId != tagId) continue
-            for (part in splitSessionByDay(session)) {
-                if (part.dayKey == key) value += part.seconds
-            }
+        for (habit in tracked) {
+            if ((habit.id + "|" + key) in done) value += 1L
         }
         out.add(HeatCell(key, value, key > todayKey))
     }

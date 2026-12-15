@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -46,10 +48,13 @@ import com.gritnative.app.data.relativeDay
 import com.gritnative.app.data.tagById
 import com.gritnative.app.data.taskSubtaskProgress
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
 import com.gritnative.app.ui.theme.categoryColors
 import com.gritnative.app.ui.theme.lerpColor
 import com.gritnative.app.ui.theme.mostReadable
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import com.gritnative.app.ui.theme.tagColors
 import com.gritnative.app.data.StoreRepository
 
@@ -65,6 +70,7 @@ fun TaskRow(
     var expanded by remember(task.id) { mutableStateOf(false) }
     val category = store.categoryById(task.categoryId)
     val taskTag = store.tagById(task.taskTag)
+    val hand = LocalPanadoro.current
     val accent = if (taskTag != null) tagColors(taskTag).accent else categoryColors(category).accent
     val container = if (taskTag != null) tagColors(taskTag).container else categoryColors(category).container
     val today = dateKey()
@@ -81,8 +87,10 @@ fun TaskRow(
         animationSpec = tween(360),
         label = "task-card-color"
     )
+    val checkFill = if (hand != null) hand.green else accent
+    val checkInk = if (hand != null) hand.ink else doneColor
     val toggleColor by animateColorAsState(
-        targetValue = if (task.done) accent else Color.Transparent,
+        targetValue = if (task.done) checkFill else Color.Transparent,
         animationSpec = tween(280),
         label = "task-toggle-color"
     )
@@ -92,10 +100,25 @@ fun TaskRow(
         label = "task-check-scale"
     )
 
+    val shape = panadoroShape(22.dp, seed = task.id.hashCode())
     Surface(
-        modifier = modifier.fillMaxWidth().animateContentSize(),
-        shape = RoundedCornerShape(22.dp),
-        color = cardColor
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .then(
+                if (hand != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 3.dp, alpha = 0.32f)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = cardColor,
+        border = if (hand != null) {
+            BorderStroke(2.6.dp, hand.cream)
+        } else {
+            null
+        }
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -103,18 +126,26 @@ fun TaskRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(11.dp)
             ) {
+                val checkShape = if (task.done) {
+                    panadoroShape(8.dp, seed = task.id.hashCode())
+                } else {
+                    panadoroShape(30.dp, seed = task.id.hashCode())
+                }
                 Surface(
                     onClick = onToggle,
                     modifier = Modifier
                         .size(30.dp)
                         .scale(checkScale),
-                    shape = if (task.done) RoundedCornerShape(8.dp) else CircleShape,
+                    shape = checkShape,
                     color = toggleColor,
-                    border = if (task.done) null else BorderStroke(2.dp, Grit.colors.outlineStrong)
+                    border = if (task.done) null else BorderStroke(
+                        2.dp,
+                        if (hand != null) hand.cream.copy(alpha = 0.65f) else Grit.colors.outlineStrong
+                    )
                 ) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         if (task.done) {
-                            Symbol("check", size = 18.dp, color = doneColor, filled = true)
+                            Symbol("check", size = 18.dp, color = checkInk, filled = true)
                         }
                     }
                 }
@@ -281,10 +312,25 @@ fun SessionRow(
         if (session.note.isNotBlank()) add(session.note)
     }.joinToString(" · ")
 
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(18.dp, seed = session.id.hashCode())
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 2.4.dp, alpha = 0.26f)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (palette != null) {
+            BorderStroke(2.6.dp, palette.cream)
+        } else {
+            null
+        }
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -349,10 +395,30 @@ fun GoalBar(
 ) {
     if (goalMinutes <= 0) return
     val progress = (todayMinutes.toFloat() / goalMinutes.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(16.dp, seed = 6)
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .background(lerpColor(MaterialTheme.colorScheme.surfaceContainerLow, accent, 0.07f), RoundedCornerShape(16.dp))
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 1.8.dp, alpha = 0.22f)
+                } else {
+                    Modifier
+                }
+            )
+            .background(
+                lerpColor(MaterialTheme.colorScheme.surfaceContainerLow, accent, 0.07f),
+                shape
+            )
+            .then(
+                if (palette != null) {
+                    Modifier.border(2.2.dp, palette.cream, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -394,6 +460,9 @@ fun CompactTaskRow(
     modifier: Modifier = Modifier
 ) {
     val doneColor = mostReadable(accent, listOf(Color.White, Color(0xFF17130F)))
+    val hand = LocalPanadoro.current
+    val checkFill = if (hand != null) hand.green else accent
+    val checkInk = if (hand != null) hand.ink else doneColor
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -406,11 +475,11 @@ fun CompactTaskRow(
             onClick = onToggle,
             modifier = Modifier.size(26.dp),
             shape = if (task.done) RoundedCornerShape(7.dp) else CircleShape,
-            color = if (task.done) accent else Color.Transparent,
+            color = if (task.done) checkFill else Color.Transparent,
             border = if (task.done) null else BorderStroke(1.dp, accent.copy(alpha = 0.6f))
         ) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (task.done) Symbol("check", size = 14.dp, color = doneColor, filled = true)
+                if (task.done) Symbol("check", size = 14.dp, color = checkInk, filled = true)
             }
         }
         Column(modifier = Modifier.weight(1f)) {
@@ -453,7 +522,8 @@ fun CardHeader(title: String, subtitle: String = "", modifier: Modifier = Modifi
                 color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 14.sp,
                 lineHeight = 18.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null
             )
         }
         trailing?.invoke()

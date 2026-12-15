@@ -1,5 +1,6 @@
 package com.gritnative.app.ui.components
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.Composable
@@ -8,6 +9,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -18,6 +22,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import com.gritnative.app.ui.theme.LocalPanadoro
 
 /** True while the in-app language is Arabic. Provided once by MainActivity. */
 val LocalArabic = staticCompositionLocalOf { false }
@@ -211,23 +217,82 @@ fun Text(
     style: TextStyle = LocalTextStyle.current
 ) {
     val arabic = LocalArabic.current
-    MaterialText(
-        text = translateText(text, arabic),
-        modifier = modifier,
-        color = color,
-        fontSize = fontSize,
-        fontStyle = fontStyle,
-        fontWeight = fontWeight,
-        fontFamily = fontFamily,
-        letterSpacing = letterSpacing,
-        textDecoration = textDecoration,
-        textAlign = textAlign,
-        lineHeight = lineHeight,
-        overflow = overflow,
-        softWrap = softWrap,
-        maxLines = maxLines,
-        minLines = minLines,
-        onTextLayout = onTextLayout,
-        style = style
-    )
+    val translated = translateText(text, arabic)
+    val palette = LocalPanadoro.current
+    if (palette == null) {
+        MaterialText(
+            text = translated,
+            modifier = modifier,
+            color = color,
+            fontSize = fontSize,
+            fontStyle = fontStyle,
+            fontWeight = fontWeight,
+            fontFamily = fontFamily,
+            letterSpacing = letterSpacing,
+            textDecoration = textDecoration,
+            textAlign = textAlign,
+            lineHeight = lineHeight,
+            overflow = overflow,
+            softWrap = softWrap,
+            maxLines = maxLines,
+            minLines = minLines,
+            onTextLayout = onTextLayout,
+            style = style
+        )
+        return
+    }
+    val resolvedSp = when {
+        fontSize != TextUnit.Unspecified -> fontSize.value
+        style.fontSize != TextUnit.Unspecified -> style.fontSize.value
+        else -> 14f
+    }
+    val density = LocalDensity.current
+    val outlinePx = with(density) {
+        (resolvedSp * 0.11f).coerceIn(1.4f, 3.6f).dp.toPx()
+    }
+    Box(modifier = modifier) {
+        // Black marker line first, fill on top: every caption, number and
+        // heading gets the same inked edge as the hand-drawn icons.
+        MaterialText(
+            text = translated,
+            color = palette.ink,
+            fontSize = fontSize,
+            fontStyle = fontStyle,
+            fontWeight = fontWeight,
+            fontFamily = fontFamily,
+            letterSpacing = letterSpacing,
+            textDecoration = textDecoration,
+            textAlign = textAlign,
+            lineHeight = lineHeight,
+            overflow = overflow,
+            softWrap = softWrap,
+            maxLines = maxLines,
+            minLines = minLines,
+            style = style.copy(
+                drawStyle = Stroke(
+                    width = outlinePx,
+                    join = StrokeJoin.Round
+                ),
+                shadow = null
+            )
+        )
+        MaterialText(
+            text = translated,
+            color = color,
+            fontSize = fontSize,
+            fontStyle = fontStyle,
+            fontWeight = fontWeight,
+            fontFamily = fontFamily,
+            letterSpacing = letterSpacing,
+            textDecoration = textDecoration,
+            textAlign = textAlign,
+            lineHeight = lineHeight,
+            overflow = overflow,
+            softWrap = softWrap,
+            maxLines = maxLines,
+            minLines = minLines,
+            onTextLayout = onTextLayout,
+            style = style
+        )
+    }
 }

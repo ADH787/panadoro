@@ -22,8 +22,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.gritnative.app.R
@@ -35,11 +38,61 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.pow
 
-/** Titan One is the app-wide default; the phone's own face is the option. */
-val GritDisplayFamily: FontFamily = FontFamily(Font(R.font.titan_one))
+/** DynaPuff is the app-wide default; the phone's own face is the option. */
+val GritDisplayFamily: FontFamily = FontFamily(
+    Font(
+        R.font.dynapuff,
+        FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(400))
+    ),
+    Font(
+        R.font.dynapuff,
+        FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(500))
+    ),
+    Font(
+        R.font.dynapuff,
+        FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(600))
+    ),
+    Font(
+        R.font.dynapuff,
+        FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    ),
+    Font(
+        R.font.dynapuff,
+        FontWeight.Black,
+        variationSettings = FontVariation.Settings(FontVariation.weight(700))
+    )
+)
+
+/** The marker face used for headings in the hand-drawn Panadoro skin. */
+val GritHandDisplayFamily: FontFamily = FontFamily(Font(R.font.permanent_marker))
+
+/** A rounded hand-printed face for the body of the Panadoro skin. */
+val GritHandBodyFamily: FontFamily = FontFamily(
+    Font(R.font.comic_neue_regular, FontWeight.Normal),
+    Font(R.font.comic_neue_bold, FontWeight.Bold)
+)
+
+val LocalGritDisplayFamily = staticCompositionLocalOf { GritDisplayFamily }
 
 private val GritDisplayTypography = Typography(fontFamily = GritDisplayFamily)
 private val GritSystemTypography = Typography(fontFamily = FontFamily.Default)
+
+private val GritHandTypography: Typography =
+    Typography(fontFamily = GritHandBodyFamily).let { base ->
+        base.copy(
+            displayLarge = base.displayLarge.copy(fontFamily = GritHandDisplayFamily),
+            displayMedium = base.displayMedium.copy(fontFamily = GritHandDisplayFamily),
+            displaySmall = base.displaySmall.copy(fontFamily = GritHandDisplayFamily),
+            headlineLarge = base.headlineLarge.copy(fontFamily = GritHandDisplayFamily),
+            headlineMedium = base.headlineMedium.copy(fontFamily = GritHandDisplayFamily),
+            headlineSmall = base.headlineSmall.copy(fontFamily = GritHandDisplayFamily),
+            titleLarge = base.titleLarge.copy(fontFamily = GritHandDisplayFamily)
+        )
+    }
 
 private val GritShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -50,6 +103,17 @@ private val GritShapes = Shapes(
     largeIncreased = RoundedCornerShape(28.dp),
     extraLargeIncreased = RoundedCornerShape(36.dp),
     extraExtraLarge = RoundedCornerShape(40.dp)
+)
+
+private val GritHandShapes = Shapes(
+    extraSmall = RoundedCornerShape(topStart = 9.dp, topEnd = 7.dp, bottomEnd = 10.dp, bottomStart = 8.dp),
+    small = RoundedCornerShape(topStart = 14.dp, topEnd = 11.dp, bottomEnd = 15.dp, bottomStart = 12.dp),
+    medium = RoundedCornerShape(topStart = 20.dp, topEnd = 17.dp, bottomEnd = 22.dp, bottomStart = 18.dp),
+    large = RoundedCornerShape(topStart = 26.dp, topEnd = 23.dp, bottomEnd = 28.dp, bottomStart = 24.dp),
+    extraLarge = RoundedCornerShape(topStart = 34.dp, topEnd = 30.dp, bottomEnd = 36.dp, bottomStart = 32.dp),
+    largeIncreased = RoundedCornerShape(topStart = 30.dp, topEnd = 27.dp, bottomEnd = 32.dp, bottomStart = 28.dp),
+    extraLargeIncreased = RoundedCornerShape(topStart = 38.dp, topEnd = 34.dp, bottomEnd = 40.dp, bottomStart = 36.dp),
+    extraExtraLarge = RoundedCornerShape(topStart = 42.dp, topEnd = 38.dp, bottomEnd = 44.dp, bottomStart = 40.dp)
 )
 
 @Immutable
@@ -84,6 +148,9 @@ val LocalGritColors = staticCompositionLocalOf {
 object Grit {
     val colors: GritExtraColors
         @Composable get() = LocalGritColors.current
+
+    val displayFamily: FontFamily
+        @Composable get() = LocalGritDisplayFamily.current
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -94,23 +161,35 @@ fun GritTheme(
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
+    val handDrawn = settings.themeMode == ThemeMode.PANADORO
     val dark = when (settings.themeMode) {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
+        ThemeMode.PANADORO -> true
     }
-    val dynamicProfile = settings.colorProfile == "dynamic" &&
+    val dynamicProfile = !handDrawn && settings.colorProfile == "dynamic" &&
         settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val base = when {
+        handDrawn -> panadoroScheme()
         dynamicProfile -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         dark -> expressiveDarkScheme()
         else -> expressiveLightScheme()
     }
-    val profiled = if (dynamicProfile) base else applyColorProfile(base, settings.colorProfile, dark)
-    val scheme = if (settings.amoled && dark) profiled.amoled() else profiled
-    val extras = if (dark) darkExtras(scheme, settings.amoled) else lightExtras(scheme)
-    val typography = if (settings.appFont == "system") GritSystemTypography
-    else GritDisplayTypography
+    val profiled = if (handDrawn || dynamicProfile) base else applyColorProfile(base, settings.colorProfile, dark)
+    val scheme = if (settings.amoled && dark && !handDrawn) profiled.amoled() else profiled
+    val extras = when {
+        handDrawn -> panadoroExtras(scheme)
+        dark -> darkExtras(scheme, settings.amoled)
+        else -> lightExtras(scheme)
+    }
+    val typography = when {
+        handDrawn -> GritHandTypography
+        settings.appFont == "system" -> GritSystemTypography
+        else -> GritDisplayTypography
+    }
+    val shapes = if (handDrawn) GritHandShapes else GritShapes
+    val displayFamily = if (handDrawn) GritHandDisplayFamily else GritDisplayFamily
     // A single comfortable text scale for the whole app instead of touching
     // dozens of individual sizes.
     val baseDensity = LocalDensity.current
@@ -118,12 +197,14 @@ fun GritTheme(
 
     CompositionLocalProvider(
         LocalGritColors provides extras,
+        LocalGritDisplayFamily provides displayFamily,
+        LocalPanadoro provides if (handDrawn) PanadoroPalette() else null,
         LocalDensity provides roomyDensity
     ) {
         MaterialExpressiveTheme(
             colorScheme = scheme,
             motionScheme = MotionScheme.expressive(),
-            shapes = GritShapes,
+            shapes = shapes,
             typography = typography,
             content = content
         )
@@ -139,7 +220,6 @@ private data class ColorProfile(
 private val LIGHT_PROFILES = mapOf(
     "ocean" to ColorProfile(0xFF2F5D8C, 0xFFFFFFFF, 0xFFD3E4FA, 0xFF0A2138, 0xFF4B6078, 0xFFFFFFFF, 0xFFD8E3F0, 0xFF0D2233, 0xFF2E6F72, 0xFFFFFFFF, 0xFFC8ECEE, 0xFF063234),
     "amber" to ColorProfile(0xFF7A5A11, 0xFFFFFFFF, 0xFFF8E2B0, 0xFF3A2A00, 0xFF6D5B3F, 0xFFFFFFFF, 0xFFF0E1C8, 0xFF2A1D08, 0xFF4F6450, 0xFFFFFFFF, 0xFFD6E8D7, 0xFF10250F),
-    "panadoro" to ColorProfile(0xFFC92001, 0xFFFFFFFF, 0xFFC92001, 0xFFFFFFFF, 0xFF207402, 0xFFFFFFFF, 0xFF207402, 0xFFFFFFFF, 0xFFFAA700, 0xFF2B1A00, 0xFFFAA700, 0xFF2B1A00),
     "rose" to ColorProfile(0xFF8C3B52, 0xFFFFFFFF, 0xFFFFD9E2, 0xFF3B0718, 0xFF74565E, 0xFFFFFFFF, 0xFFFFD9E2, 0xFF2E111A, 0xFF82643D, 0xFFFFFFFF, 0xFFF5DFB8, 0xFF2D1E00),
     "violet" to ColorProfile(0xFF63558C, 0xFFFFFFFF, 0xFFE8DEFF, 0xFF1A0F3D, 0xFF625A70, 0xFFFFFFFF, 0xFFE8DFF2, 0xFF1D1628, 0xFF7A5868, 0xFFFFFFFF, 0xFFFFD8E8, 0xFF33101F),
     "slate" to ColorProfile(0xFF4A5C66, 0xFFFFFFFF, 0xFFCDE7F4, 0xFF071E28, 0xFF50606A, 0xFFFFFFFF, 0xFFD5E5EC, 0xFF0B1F27, 0xFF5D5B7A, 0xFFFFFFFF, 0xFFE4E0F5, 0xFF1C1838)
@@ -148,7 +228,6 @@ private val LIGHT_PROFILES = mapOf(
 private val DARK_PROFILES = mapOf(
     "ocean" to ColorProfile(0xFFA8C8F0, 0xFF0D2A46, 0xFF2B4765, 0xFFD3E4FA, 0xFFB8C7DA, 0xFF243342, 0xFF39485B, 0xFFD8E3F0, 0xFF96D2D5, 0xFF063234, 0xFF235053, 0xFFC8ECEE),
     "amber" to ColorProfile(0xFFE8C36A, 0xFF3A2A00, 0xFF5B471C, 0xFFF8E2B0, 0xFFD6C5A8, 0xFF3A2D1A, 0xFF4C3F2B, 0xFFF0E1C8, 0xFFB5CDB7, 0xFF10250F, 0xFF33452F, 0xFFD6E8D7),
-    "panadoro" to ColorProfile(0xFFC92001, 0xFFFFFFFF, 0xFFC92001, 0xFFFFFFFF, 0xFF207402, 0xFFFFFFFF, 0xFF207402, 0xFFFFFFFF, 0xFFFAA700, 0xFF2B1A00, 0xFFFAA700, 0xFF2B1A00),
     "rose" to ColorProfile(0xFFFFB1C8, 0xFF3B0718, 0xFF6E2942, 0xFFFFD9E2, 0xFFE3BDC6, 0xFF422A31, 0xFF5A3C44, 0xFFFFD9E2, 0xFFE5C48D, 0xFF3B2A07, 0xFF5B4522, 0xFFF5DFB8),
     "violet" to ColorProfile(0xFFCBBEFF, 0xFF1A0F3D, 0xFF4A3D73, 0xFFE8DEFF, 0xFFCBC2DA, 0xFF332C3E, 0xFF473F55, 0xFFE8DFF2, 0xFFE5B9CB, 0xFF3B1022, 0xFF5D3C4C, 0xFFFFD8E8),
     "slate" to ColorProfile(0xFFB1CBD8, 0xFF071E28, 0xFF324852, 0xFFCDE7F4, 0xFFB8C9D2, 0xFF1C3039, 0xFF394A52, 0xFFD5E5EC, 0xFFC6C2E0, 0xFF1C1838, 0xFF45435F, 0xFFE4E0F5)
@@ -247,6 +326,46 @@ private fun expressiveDarkScheme(): ColorScheme = darkColorScheme(
     surfaceContainerHighest = Color(0xFF303631)
 )
 
+private fun panadoroScheme(): ColorScheme {
+    val palette = PanadoroPalette()
+    return darkColorScheme(
+        primary = palette.red,
+        onPrimary = palette.cream,
+        primaryContainer = palette.red,
+        onPrimaryContainer = palette.cream,
+        secondary = palette.green,
+        onSecondary = palette.ink,
+        secondaryContainer = palette.greenDark,
+        onSecondaryContainer = Color(0xFFE4F8DE),
+        tertiary = palette.orange,
+        onTertiary = palette.ink,
+        tertiaryContainer = palette.orange,
+        onTertiaryContainer = palette.ink,
+        error = Color(0xFFFF7A68),
+        onError = Color(0xFF2B0800),
+        errorContainer = Color(0xFF7A1E12),
+        onErrorContainer = Color(0xFFFFDAD6),
+        background = palette.background,
+        onBackground = palette.cream,
+        surface = palette.background,
+        onSurface = palette.cream,
+        surfaceVariant = palette.surfaceAlt,
+        onSurfaceVariant = Color(0xFFA8BED6),
+        outline = palette.cream,
+        outlineVariant = Color(0xFF35506C),
+        inverseSurface = palette.cream,
+        inverseOnSurface = palette.ink,
+        inversePrimary = palette.redDark,
+        surfaceDim = palette.background,
+        surfaceBright = palette.surfaceAlt,
+        surfaceContainerLowest = Color(0xFF081320),
+        surfaceContainerLow = palette.surface,
+        surfaceContainer = Color(0xFF142A42),
+        surfaceContainerHigh = Color(0xFF19334E),
+        surfaceContainerHighest = Color(0xFF1E3B59)
+    )
+}
+
 private fun ColorScheme.amoled(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
@@ -285,6 +404,22 @@ private fun darkExtras(scheme: ColorScheme, amoled: Boolean): GritExtraColors = 
     outlineStrong = scheme.outline,
     isDark = true
 )
+
+private fun panadoroExtras(scheme: ColorScheme): GritExtraColors {
+    val palette = PanadoroPalette()
+    return GritExtraColors(
+        success = palette.green,
+        onSuccess = palette.ink,
+        successContainer = palette.greenDark,
+        onSuccessContainer = Color(0xFFE4F8DE),
+        field = palette.surfaceAlt,
+        fieldHover = Color(0xFF1B3854),
+        subtext = Color(0xFFA8BED6),
+        outline = Color(0xFF3A5877),
+        outlineStrong = palette.cream,
+        isDark = true
+    )
+}
 
 // ── Tag / category accent resolution ────────────────────────────────────
 
@@ -333,6 +468,17 @@ data class AccentColors(
 fun accentColors(name: String?): AccentColors {
     val scheme = MaterialTheme.colorScheme
     val extras = Grit.colors
+    val hand = LocalPanadoro.current
+    if (hand != null) {
+        return when (name) {
+            "secondary" -> AccentColors(hand.green, hand.greenDark, Color(0xFFE4F8DE), hand.ink)
+            "tertiary" -> AccentColors(hand.orange, hand.orange, hand.ink, hand.ink)
+            "success" -> AccentColors(hand.green, hand.greenDark, Color(0xFFE4F8DE), hand.ink)
+            "error" -> AccentColors(Color(0xFFFF7A68), Color(0xFF7A1E12), Color(0xFFFFDAD6), Color(0xFF2B0800))
+            "outline" -> AccentColors(hand.blue, hand.surface, hand.cream, hand.ink)
+            else -> AccentColors(hand.orange, hand.red, hand.cream, hand.ink)
+        }
+    }
     return when (name) {
         "secondary" -> AccentColors(
             scheme.secondary, scheme.secondaryContainer, scheme.onSecondaryContainer, scheme.onSecondary

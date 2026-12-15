@@ -12,6 +12,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -27,6 +28,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import com.gritnative.app.ui.components.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -54,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gritnative.app.BuildConfig
 import com.gritnative.app.data.AppSettings
 import com.gritnative.app.data.AuthService
+import com.gritnative.app.data.Backend
 import com.gritnative.app.data.FirestoreSync
 import com.gritnative.app.data.LeaderboardService
 import com.gritnative.app.data.Store
@@ -80,10 +85,14 @@ import com.gritnative.app.ui.components.Stepper
 import com.gritnative.app.ui.components.ToggleRow
 import com.gritnative.app.ui.components.translateText
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import com.gritnative.app.widgets.WidgetCatalog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Settings keeps the local-first promises visible: appearance, the shape of a
@@ -112,6 +121,43 @@ fun SettingsScreen(
     }
     var exactAlarmsEnabled by remember { mutableStateOf(canScheduleExactAlarms(context)) }
     var hasDndAccess by remember { mutableStateOf(FocusDnd.hasPolicyAccess(context)) }
+    val selfHosted = Backend.isSelfHosted
+    var serverUrlInput by remember { mutableStateOf(if (selfHosted) Backend.serverUrl else "") }
+    var serverStatus by remember { mutableStateOf("") }
+    var serverOk by remember { mutableStateOf(false) }
+    var checkingServer by remember { mutableStateOf(false) }
+    var insecureTls by remember { mutableStateOf(Backend.allowInsecureTls) }
+    var syncInterval by remember { mutableIntStateOf(Backend.syncIntervalSec) }
+
+    fun saveAndTestServer() {
+        if (checkingServer) return
+        val normalized = Backend.normalizeUrl(serverUrlInput)
+        serverUrlInput = normalized
+        val changed = normalized != Backend.serverUrl
+        Backend.serverUrl = normalized
+        if (changed && auth.signedIn) {
+            // Tokens from the previous server are meaningless on the new one.
+            AuthService.signOut()
+        }
+        if (normalized.isBlank()) {
+            serverOk = false
+            serverStatus = "Enter your server URL first"
+            return
+        }
+        checkingServer = true
+        serverStatus = "Checking…"
+        scope.launch {
+            val health = Backend.testConnection(normalized)
+            serverOk = health.ok
+            serverStatus = if (health.ok) {
+                "Connected" + (if (health.version.isNotBlank()) " · v${health.version}" else "") +
+                    (if (!health.allowRegistration) " · sign-ups are closed" else "")
+            } else {
+                health.message
+            }
+            checkingServer = false
+        }
+    }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
@@ -192,11 +238,11 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalTopBarInset.current, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item(key = "language") {
-            SettingsSection(title = "Language", symbol = "translate") {
+            SettingsSection(title = "Language", symbol = "translate", collapsible = true, initiallyExpanded = false, summary = "App language and direction") {
                 SettingsRow(
                     symbol = "translate",
                     title = "App language",
@@ -216,79 +262,85 @@ fun SettingsScreen(
         }
 
         item(key = "appearance") {
-            SettingsSection(title = "Appearance", symbol = "palette") {
+            SettingsSection(title = "Appearance", symbol = "palette", collapsible = true, initiallyExpanded = false, summary = "Theme, font, colors and AMOLED") {
                 SettingsRow(
                     symbol = "contrast",
                     title = "Theme",
-                    description = "Follow the system, or pick a side"
+                    description = "System, light, dark, or the hand-drawn Panadoro skin"
                 )
                 SegmentedSelector(
                     options = listOf(
                         SegmentOption(ThemeMode.SYSTEM, "System", "contrast"),
                         SegmentOption(ThemeMode.LIGHT, "Light", "light_mode"),
-                        SegmentOption(ThemeMode.DARK, "Dark", "dark_mode")
+                        SegmentOption(ThemeMode.DARK, "Dark", "dark_mode"),
+                        SegmentOption(ThemeMode.PANADORO, "Panadoro", "brush")
                     ),
                     selected = settings.themeMode,
                     onSelect = { StoreRepository.setThemeMode(it) },
                     modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                Spacer(Modifier.height(2.dp))
-                SettingsRow(
-                    symbol = "font_download",
-                    title = "App font"
-                )
-                SegmentedSelector(
-                    options = listOf(
-                        SegmentOption("titan", "Titan One"),
-                        SegmentOption("system", "System")
-                    ),
-                    selected = settings.appFont,
-                    onSelect = { StoreRepository.setAppFont(it) },
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                )
-                Spacer(Modifier.height(2.dp))
-                SettingsRow(
-                    symbol = "palette",
-                    title = "Color profile",
-                    description = "Forest, ocean, amber, rose, violet or slate"
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(
-                        "dynamic" to "Dynamic",
-                        "forest" to "Forest",
-                        "panadoro" to "Panadoro",
-                        "ocean" to "Ocean",
-                        "amber" to "Amber",
-                        "rose" to "Rose",
-                        "violet" to "Violet",
-                        "slate" to "Slate"
-                    ).forEach { (id, label) ->
-                        FormChip(
-                            label = label,
-                            selected = settings.colorProfile == id,
-                            onClick = { StoreRepository.setColorProfile(id) }
-                        )
+                // The hand-drawn skin sets its own face, palette and dark
+                // paper. Leaving these controls visible would offer choices
+                // that silently do nothing, so they return with the classic
+                // themes instead.
+                if (settings.themeMode != ThemeMode.PANADORO) {
+                    Spacer(Modifier.height(2.dp))
+                    SettingsRow(
+                        symbol = "edit_note",
+                        title = "App font"
+                    )
+                    SegmentedSelector(
+                        options = listOf(
+                            SegmentOption("google", "DynaPuff"),
+                            SegmentOption("system", "System")
+                        ),
+                        selected = settings.appFont,
+                        onSelect = { StoreRepository.setAppFont(it) },
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    SettingsRow(
+                        symbol = "palette",
+                        title = "Color profile",
+                        description = "Dynamic, forest, ocean, amber, rose, violet or slate"
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "dynamic" to "Dynamic",
+                            "forest" to "Forest",
+                            "ocean" to "Ocean",
+                            "amber" to "Amber",
+                            "rose" to "Rose",
+                            "violet" to "Violet",
+                            "slate" to "Slate"
+                        ).forEach { (id, label) ->
+                            FormChip(
+                                label = label,
+                                selected = settings.colorProfile == id,
+                                onClick = { StoreRepository.setColorProfile(id) }
+                            )
+                        }
                     }
+                    ToggleRow(
+                        symbol = "nightlight",
+                        label = "AMOLED black",
+                        description = "Pure black surfaces in the dark theme",
+                        checked = settings.amoled,
+                        onCheckedChange = { StoreRepository.setAmoled(it) },
+                        accent = MaterialTheme.colorScheme.onSurface,
+                        accentContainer = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        accentOn = MaterialTheme.colorScheme.onSurface
+                    )
                 }
-                ToggleRow(
-                    symbol = "nightlight",
-                    label = "AMOLED black",
-                    description = "Pure black surfaces in the dark theme",
-                    checked = settings.amoled,
-                    onCheckedChange = { StoreRepository.setAmoled(it) },
-                    accent = MaterialTheme.colorScheme.onSurface,
-                    accentContainer = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    accentOn = MaterialTheme.colorScheme.onSurface
-                )
             }
         }
 
         item(key = "tabs") {
-            SettingsSection(title = "Tabs", symbol = "tab") {
+            SettingsSection(title = "Tabs", symbol = "filter_list", collapsible = true, initiallyExpanded = false, summary = "Choose which bottom tabs are shown") {
                 listOf(
                     "today" to ("Habits" to "wb_sunny"),
                     "tasks" to ("Tasks" to "checklist"),
@@ -309,7 +361,7 @@ fun SettingsScreen(
         }
 
         item(key = "week") {
-            SettingsSection(title = "Week", symbol = "date_range") {
+            SettingsSection(title = "Week", symbol = "date_range", collapsible = true, initiallyExpanded = false, summary = "Week start day") {
                 SettingsRow(
                     symbol = "date_range",
                     title = "Week starts on",
@@ -333,7 +385,7 @@ fun SettingsScreen(
         }
 
         item(key = "alerts") {
-            SettingsSection(title = "Alerts", symbol = "notifications") {
+            SettingsSection(title = "Alerts", symbol = "notifications", collapsible = true, initiallyExpanded = false, summary = "Alarm, DND, always-on display and permissions") {
                 ToggleRow(
                     symbol = "alarm",
                     label = "Alarm sound",
@@ -421,7 +473,7 @@ fun SettingsScreen(
         }
 
         item(key = "widgets") {
-            SettingsSection(title = "Productivity widgets", symbol = "apps") {
+            SettingsSection(title = "Productivity widgets", symbol = "apps", collapsible = true, initiallyExpanded = false, summary = "Home-screen widgets and transparency") {
                 WidgetCatalog.specs.forEachIndexed { index, spec ->
                     if (index > 0) BoxDivider()
                     SettingsRow(
@@ -454,11 +506,39 @@ fun SettingsScreen(
                         }
                     )
                 }
+                BoxDivider()
+                val transparency = ((1f - settings.widgetOpacity).coerceIn(0f, 1f) * 100f).roundToInt()
+                SettingsRow(
+                    symbol = "water_drop",
+                    title = "Widget transparency",
+                    description = "Dial the widget background from solid to see-through; text and actions stay sharp",
+                    trailing = {
+                        Text(
+                            text = "$transparency%",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                )
+                Slider(
+                    value = transparency.toFloat() / 100f,
+                    onValueChange = { StoreRepository.setWidgetOpacity(1f - it) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = Grit.colors.field
+                    )
+                )
             }
         }
 
         item(key = "categories") {
-            SettingsSection(title = "Categories", symbol = "label") {
+            SettingsSection(title = "Categories", symbol = "label", collapsible = true, initiallyExpanded = false, summary = "${store.activeCategories.size} categories") {
                 store.activeCategories.forEachIndexed { index, category ->
                     val count = store.activeHabits.count { it.categoryId == category.id }
                     SettingsRow(
@@ -503,11 +583,86 @@ fun SettingsScreen(
         }
 
         item(key = "sync") {
-            SettingsSection(title = "Firebase sync", symbol = "cloud_sync") {
+            SettingsSection(
+                title = if (selfHosted) "Self-hosted server" else "Firebase sync",
+                symbol = if (selfHosted) "dns" else "cloud_sync",
+                collapsible = true,
+                initiallyExpanded = false,
+                summary = if (selfHosted) "Server URL, account and live sync" else "Account, sync and display name"
+            ) {
+                if (selfHosted) {
+                    GritField(
+                        value = serverUrlInput,
+                        onValueChange = {
+                            serverUrlInput = it
+                            serverStatus = ""
+                        },
+                        caption = "Server URL",
+                        placeholder = "https://panadoro.example.com",
+                        symbol = "dns"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        GritButton(
+                            label = if (checkingServer) "Checking…" else "Save & test",
+                            onClick = { saveAndTestServer() },
+                            symbol = "sync",
+                            style = GritButtonStyle.TONAL,
+                            enabled = !checkingServer
+                        )
+                        if (serverStatus.isNotBlank()) {
+                            Text(
+                                text = serverStatus,
+                                color = if (serverOk) Grit.colors.success
+                                else MaterialTheme.colorScheme.error,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (serverUrlInput.startsWith("http://", ignoreCase = true)) {
+                        Text(
+                            text = "Plain HTTP is unencrypted — use HTTPS outside a trusted local network.",
+                            color = Grit.colors.subtext,
+                            fontSize = 10.sp,
+                            lineHeight = 13.sp
+                        )
+                    }
+                    ToggleRow(
+                        symbol = "link",
+                        label = "Allow self-signed certificates",
+                        description = "Trust a private HTTPS certificate on your own server; leave off for public certificates",
+                        checked = insecureTls,
+                        onCheckedChange = {
+                            insecureTls = it
+                            Backend.allowInsecureTls = it
+                        }
+                    )
+                    BoxDivider()
+                }
+                val palette = LocalPanadoro.current
+                val syncShape = panadoroShape(16.dp, seed = 70)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = statusContainer
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (palette != null) {
+                                Modifier.panadoroDropShadow(syncShape, offsetY = 2.dp, alpha = 0.24f)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    shape = syncShape,
+                    color = statusContainer,
+                    border = if (palette != null) {
+                        BorderStroke(2.4.dp, palette.cream)
+                    } else {
+                        null
+                    }
                 ) {
                     Row(
                         modifier = Modifier
@@ -583,7 +738,11 @@ fun SettingsScreen(
                     SettingsRow(
                         symbol = "person",
                         title = auth.email.ifBlank { "Signed in" },
-                        description = "Your data is private to this account",
+                        description = if (selfHosted) {
+                            "Your data is private to this account on your server"
+                        } else {
+                            "Your data is private to this account"
+                        },
                         trailing = {
                             GritButton(
                                 label = "Sign out",
@@ -686,15 +845,41 @@ fun SettingsScreen(
                 ToggleRow(
                     symbol = "sync",
                     label = "Live sync",
-                    description = "Pushes after each edit and checks for changes every 5 seconds",
+                    description = if (selfHosted) {
+                        "Pushes after each edit and checks your server every ${syncInterval} seconds"
+                    } else {
+                        "Pushes after each edit and checks for changes every 5 seconds"
+                    },
                     checked = settings.autoSync,
                     onCheckedChange = { StoreRepository.setAutoSync(it) }
                 )
+                if (selfHosted) {
+                    BoxDivider()
+                    SettingsRow(
+                        symbol = "schedule",
+                        title = "Background check",
+                        description = "How often the app asks your server for new changes",
+                        trailing = {
+                            Stepper(
+                                value = syncInterval,
+                                onChange = {
+                                    val next = it.coerceIn(5, 300)
+                                    syncInterval = next
+                                    Backend.syncIntervalSec = next
+                                },
+                                from = 5,
+                                to = 300,
+                                step = 5,
+                                format = { "${it}s" }
+                            )
+                        }
+                    )
+                }
             }
         }
 
         item(key = "data") {
-            SettingsSection(title = "Data", symbol = "database") {
+            SettingsSection(title = "Data", symbol = "database", collapsible = true, initiallyExpanded = false, summary = "Backup, import and reset") {
                 SettingsRow(
                     symbol = "download",
                     title = "Backup JSON",

@@ -12,6 +12,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.gritnative.app.ui.components.Text
@@ -46,10 +48,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,6 +84,7 @@ import com.gritnative.app.data.tagStats
 import com.gritnative.app.data.tagTodayMinutes
 import com.gritnative.app.data.todayFocusMinutes
 import com.gritnative.app.data.tasksForTag
+import com.gritnative.app.ui.components.CardDoodles
 import com.gritnative.app.ui.components.CardHeader
 import com.gritnative.app.ui.components.CompactTaskRow
 import com.gritnative.app.ui.components.GoalBar
@@ -94,10 +101,13 @@ import com.gritnative.app.ui.components.StaggeredEntry
 import com.gritnative.app.ui.components.TagChip
 import com.gritnative.app.ui.components.tapHaptic
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
 import com.gritnative.app.ui.theme.gritShape
 import com.gritnative.app.ui.theme.lerpColor
 import com.gritnative.app.ui.theme.mostReadable
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import com.gritnative.app.ui.theme.tagColors
 
 /**
@@ -138,7 +148,7 @@ fun FocusScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalTopBarInset.current, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (tag != null && goalMinutes > 0) {
@@ -324,18 +334,39 @@ private fun FocusStage(
     cycle: Int
 ) {
     val colors = tagColors(tag)
-    val onContainer = colors.onContainer
+    val palette = LocalPanadoro.current
+    val onContainer = if (palette != null) palette.cream else colors.onContainer
     val accent = colors.accent
-    val shape = RoundedCornerShape(30.dp)
+    val stageColor = if (palette != null) palette.red else colors.container
+    val ringColor = if (palette != null) palette.cream else accent
+    val controlContainer = if (palette != null) palette.redDark else onContainer.copy(alpha = 0.12f)
+    val controlContent = if (palette != null) palette.cream else onContainer
+    val playContainer = if (palette != null) palette.redDark else accent
+    val playContent = if (palette != null) palette.cream
+    else mostReadable(accent, listOf(Color.White, Color(0xFF17130F)))
+    val shape = panadoroShape(30.dp, seed = 3)
     val view = LocalView.current
     var tagsOpen by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 5.dp)
+                } else {
+                    Modifier
+                }
+            )
+            .background(stageColor, shape)
+            .then(
+                if (palette != null) Modifier.border(3.dp, palette.ink, shape) else Modifier
+            )
             .clip(shape)
-            .background(colors.container)
     ) {
+        if (palette != null) {
+            CardDoodles(Modifier.matchParentSize(), color = palette.cream, seed = 3)
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -354,14 +385,15 @@ private fun FocusStage(
                     container = accent,
                     content = mostReadable(accent, listOf(Color.White, Color(0xFF17130F))),
                     size = 34.dp,
-                    iconSize = 17.dp
+                    iconSize = 18.dp
                 )
                 Text(
                     text = phaseLabel,
                     color = onContainer,
                     fontSize = 19.sp,
                     lineHeight = 23.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = if (palette != null) Grit.displayFamily else null
                 )
                 if (!onBreak && tag != null) {
                     Text(
@@ -380,8 +412,8 @@ private fun FocusStage(
                         onClick = { tagsOpen = !tagsOpen },
                         size = 28.dp,
                         iconSize = 16.dp,
-                        container = onContainer.copy(alpha = 0.12f),
-                        content = onContainer
+                        container = controlContainer,
+                        content = controlContent
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -396,8 +428,8 @@ private fun FocusStage(
                     enabled = running,
                     size = 34.dp,
                     iconSize = 17.dp,
-                    container = onContainer.copy(alpha = 0.12f),
-                    content = onContainer
+                    container = controlContainer,
+                    content = controlContent
                 )
             }
 
@@ -434,8 +466,8 @@ private fun FocusStage(
                             onClick = onNewTag,
                             size = 36.dp,
                             iconSize = 17.dp,
-                            container = onContainer.copy(alpha = 0.12f),
-                            content = onContainer
+                            container = controlContainer,
+                            content = controlContent
                         )
                         if (tag != null) {
                             RoundIconButton(
@@ -443,8 +475,8 @@ private fun FocusStage(
                                 onClick = { onEditTag(tag.id) },
                                 size = 36.dp,
                                 iconSize = 17.dp,
-                                container = onContainer.copy(alpha = 0.12f),
-                                content = onContainer
+                                container = controlContainer,
+                                content = controlContent
                             )
                         }
                         if (tags.size > 1 && tag != null) {
@@ -461,8 +493,6 @@ private fun FocusStage(
                 }
             }
 
-            // Keep the decorative shape inside the ring's inner circle so its
-            // points never poke over the countdown's edge.
             Box(
                 modifier = Modifier
                     .widthIn(max = 324.dp)
@@ -470,24 +500,31 @@ private fun FocusStage(
                     .aspectRatio(1f),
                 contentAlignment = Alignment.Center
             ) {
+                // Cover any legacy tag-shape watermark: the timer interior is
+                // plain card colour now.
                 Box(
                     modifier = Modifier
-                        .size(206.dp)
-                        .rotate(18f)
-                        .background(
-                            accent.copy(alpha = 0.10f),
-                            gritShape(tag?.shape ?: "Cookie7Sided")
-                        )
+                        .size(214.dp)
+                        .background(stageColor, CircleShape)
                 )
                 LiveWavyRing(
                     progressAt = progressAt,
                     running = running,
-                    modifier = Modifier.size(260.dp),
-                    color = accent,
+                    modifier = Modifier
+                        .size(260.dp)
+                        .then(
+                            if (palette != null) {
+                                Modifier.shadow(20.dp, CircleShape, clip = false)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    color = ringColor,
                     track = onContainer.copy(alpha = 0.16f),
                     strokeWidth = 11.dp,
                     amplitude = 3.5.dp,
-                    wavy = running
+                    wavy = running,
+                    centerFill = if (palette != null) stageColor else null
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         // Only this clock recomposes on every tick; the rest
@@ -523,6 +560,13 @@ private fun FocusStage(
                                 },
                                 CircleShape
                             )
+                            .then(
+                                if (palette != null) {
+                                    Modifier.border(1.4.dp, palette.ink, CircleShape)
+                                } else {
+                                    Modifier
+                                }
+                            )
                     )
                 }
             }
@@ -539,8 +583,8 @@ private fun FocusStage(
                     },
                     size = 50.dp,
                     iconSize = 22.dp,
-                    container = onContainer.copy(alpha = 0.12f),
-                    content = onContainer
+                    container = controlContainer,
+                    content = controlContent
                 )
                 // The play/pause button bounces once on every toggle and the
                 // glyph itself spins across the change.
@@ -549,6 +593,7 @@ private fun FocusStage(
                     buttonPulse.snapTo(0.86f)
                     buttonPulse.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 380f))
                 }
+                val playShape = CircleShape
                 Surface(
                     onClick = {
                         // The press always lands with a tick; starting the
@@ -560,9 +605,12 @@ private fun FocusStage(
                     modifier = Modifier
                         .size(78.dp)
                         .scale(buttonPulse.value),
-                    shape = CircleShape,
-                    color = accent,
-                    contentColor = mostReadable(accent, listOf(Color.White, Color(0xFF17130F)))
+                    shape = playShape,
+                    color = playContainer,
+                    contentColor = playContent,
+                    border = if (palette != null) BorderStroke(2.4.dp, palette.ink) else null,
+                    tonalElevation = 0.dp,
+                    shadowElevation = if (palette != null) 2.dp else 0.dp
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         // The glyph spins back into place as it swaps between
@@ -592,7 +640,7 @@ private fun FocusStage(
                                     if (isRunning) "pause" else "play_arrow",
                                     size = 34.dp,
                                     filled = true,
-                                    color = mostReadable(accent, listOf(Color.White, Color(0xFF17130F)))
+                                    color = playContent
                                 )
                             }
                         }
@@ -606,8 +654,8 @@ private fun FocusStage(
                     },
                     size = 50.dp,
                     iconSize = 22.dp,
-                    container = onContainer.copy(alpha = 0.12f),
-                    content = onContainer
+                    container = controlContainer,
+                    content = controlContent
                 )
             }
 
@@ -634,6 +682,12 @@ private fun StageClock(timer: TimerState?, color: Color) {
         fontSize = 54.sp,
         lineHeight = 58.sp,
         fontWeight = FontWeight.Bold,
+        fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null,
+        style = if (LocalPanadoro.current != null) {
+            LocalTextStyle.current.copy(shadow = Shadow(Color(0x5520120B), Offset(2.5f, 3.5f), 0f))
+        } else {
+            LocalTextStyle.current
+        },
         maxLines = 1
     )
 }
@@ -692,13 +746,30 @@ private fun TagTodoCard(
         draft = ""
     }
 
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(24.dp, seed = 9)
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 3.2.dp, alpha = 0.4f)
+                } else {
+                    Modifier
+                }
+            )
             .background(
                 lerpColor(MaterialTheme.colorScheme.surfaceContainerLow, colors.accent, 0.055f),
-                RoundedCornerShape(24.dp)
+                shape
             )
+            .then(
+                if (palette != null) {
+                    Modifier.border(2.6.dp, palette.cream, shape)
+                } else {
+                    Modifier
+                }
+            )
+            .clip(shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

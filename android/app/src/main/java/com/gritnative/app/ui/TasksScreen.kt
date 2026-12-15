@@ -17,6 +17,7 @@ import com.gritnative.app.ui.components.HeroBanner
 import com.gritnative.app.ui.components.StaggeredEntry
 import com.gritnative.app.ui.components.TaskRow
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 
 /**
  * One straight task list. Finished tasks stay where they are in the store but
@@ -43,10 +44,11 @@ fun TasksScreen(
         tasks.isEmpty() || allDone -> "Nothing left in this list."
         else -> "One thing at a time."
     }
+    val palette = LocalPanadoro.current
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalTopBarInset.current, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         item(key = "hero") {
@@ -56,11 +58,11 @@ fun TasksScreen(
                     done = doneTasks,
                     total = totalTasks,
                     container = if (allDone) Grit.colors.successContainer
-                    else MaterialTheme.colorScheme.primaryContainer,
+                    else palette?.red ?: MaterialTheme.colorScheme.primaryContainer,
                     onContainer = if (allDone) Grit.colors.onSuccessContainer
-                    else MaterialTheme.colorScheme.onPrimaryContainer,
+                    else palette?.cream ?: MaterialTheme.colorScheme.onPrimaryContainer,
                     accent = if (allDone) Grit.colors.success
-                    else MaterialTheme.colorScheme.primary,
+                    else palette?.orange ?: MaterialTheme.colorScheme.primary,
                     shapeName = "Cookie7Sided",
                     wavy = totalTasks > 0 && !allDone
                 )

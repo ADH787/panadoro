@@ -15,8 +15,12 @@ fun rememberTimerNow(timer: TimerState?): Long {
     val running = timer?.running == true
     val state = produceState(initialValue = System.currentTimeMillis(), key1 = running) {
         while (true) {
-            value = System.currentTimeMillis()
-            delay(if (running) 250L else 1_000L)
+            val now = System.currentTimeMillis()
+            value = now
+            // Wake on the exact second boundary instead of drifting four times
+            // a second; the ring animates on its own frame clock, so the text
+            // only needs one calm tick per second.
+            delay(if (running) (1_000L - (now % 1_000L)).coerceAtLeast(1L) else 1_000L)
         }
     }
     return state.value

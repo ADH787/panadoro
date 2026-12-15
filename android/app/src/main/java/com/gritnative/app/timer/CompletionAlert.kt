@@ -78,7 +78,17 @@ object CompletionAlert {
             CompletionAlarm.start(context, completion)
             return
         }
-        val channel = if (settings.alarmSound) CHANNEL_ALARM else CHANNEL_SILENT
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        val ringerMode = audioManager?.ringerMode ?: android.media.AudioManager.RINGER_MODE_NORMAL
+        // Follow the phone's ringer mode exactly: normal phones ring, vibrate
+        // mode only buzzes (through SessionAlarmPlayer below), silent stays
+        // quiet. A notification channel with alarm sound can otherwise bypass
+        // the user's vibrate choice on some devices.
+        val audible = settings.alarmSound &&
+            ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL
+        val vibrateOnly = settings.alarmSound &&
+            ringerMode == android.media.AudioManager.RINGER_MODE_VIBRATE
+        val channel = if (audible) CHANNEL_ALARM else CHANNEL_SILENT
         val finishedFocus = completion.focusCompleted
         val tagName = completion.tag?.name ?: "Focus"
         val title = if (finishedFocus) "Focus complete · $tagName" else "Break complete"
@@ -107,17 +117,19 @@ object CompletionAlert {
             .setAutoCancel(true)
             .setContentIntent(openIntent)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        if (!settings.alarmSound) builder.setSilent(true)
+        if (!audible) builder.setSilent(true)
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
         }
         // If notifications are denied, the alarm channel was muted, or our own
         // focus DND is holding the phone quiet, the notification cannot be the
         // alarm. Play it ourselves and keep a strong reference until it
-        // finishes.
-        if (settings.alarmSound &&
+        // finishes. In vibrate mode SessionAlarmPlayer only vibrates.
+        if (audible &&
             (!notificationAlarmCanSound(context) || FocusDnd.isBlocking)
         ) {
+            SessionAlarmPlayer.play(context)
+        } else if (vibrateOnly) {
             SessionAlarmPlayer.play(context)
         }
     }

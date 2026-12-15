@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+                ThemeMode.PANADORO -> true
             }
             val arabic = when (settings.language) {
                 "ar" -> true

@@ -95,6 +95,9 @@ class FocusTimerService : Service() {
                 }
                 val now = System.currentTimeMillis()
                 val remaining = computeSecondsLeft(timer, now)
+                // The Focus widget's Chronometer ticks every second on its
+                // own; a gentle per-minute refresh keeps the rest of the tile
+                // in step without enqueueing a Glance update per second.
                 val widgetMinute = remaining / 60
                 if (widgetMinute != lastWidgetMinute) {
                     lastWidgetMinute = widgetMinute
@@ -243,8 +246,9 @@ class FocusTimerService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, FocusTimerService::class.java).setAction(ACTION_STOP)
-            runCatching { context.startService(intent) }
+            // stopService works from the background; startService(ACTION_STOP)
+            // is rejected on Android 12+ when no activity is in front.
+            runCatching { context.stopService(Intent(context, FocusTimerService::class.java)) }
         }
     }
 }

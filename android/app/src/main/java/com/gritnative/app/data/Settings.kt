@@ -11,17 +11,20 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, LIGHT, DARK, PANADORO }
 
 /** Bottom-navigation tabs in their display order. */
 val APP_TAB_IDS = listOf("today", "tasks", "focus", "stats", "ranks")
+
+/** Stats cards in their default order. The range selector stays pinned above them. */
+val STATS_SECTION_IDS = listOf("rhythm", "split", "time-of-day", "heat", "habits", "by-tag")
 
 data class AppSettings(
     val deviceId: String = "",
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val language: String = "system",
-    /** Titan One is the default; "system" follows the phone's own face. */
-    val appFont: String = "titan",
+    /** DynaPuff is the default; "system" follows the phone's own face. */
+    val appFont: String = "google",
     val colorProfile: String = "dynamic",
     val dynamicColor: Boolean = true,
     val amoled: Boolean = false,
@@ -42,7 +45,13 @@ data class AppSettings(
     val displayName: String = "",
     val displayNameUpdatedAt: Long = 0L,
     val publicTagIds: Set<String> = emptySet(),
-    val publicTagsUpdatedAt: Long = 0L
+    val publicTagsUpdatedAt: Long = 0L,
+    /** User-chosen order for the Stats cards. */
+    val statsSectionOrder: List<String> = emptyList(),
+    /** User-chosen order for the tag cards inside "Consistency by tag". */
+    val statsTagOrder: List<String> = emptyList(),
+    /** Home-screen widget background opacity, 0 = fully transparent, 1 = solid. */
+    val widgetOpacity: Float = 1f
 )
 
 enum class SyncStatus { OFF, IDLE, SYNCING, SYNCED, ERROR }

@@ -31,12 +31,14 @@ data class LeaderboardTag(
     val updatedAt: Long = 0L,
     val daySeconds: Long = 0L,
     val weekSeconds: Long = 0L,
-    val monthSeconds: Long = 0L
+    val monthSeconds: Long = 0L,
+    val allSeconds: Long = 0L
 ) {
     fun seconds(period: LeaderboardPeriod): Long = when (period) {
         LeaderboardPeriod.DAY -> daySeconds
         LeaderboardPeriod.WEEK -> weekSeconds
         LeaderboardPeriod.MONTH -> monthSeconds
+        LeaderboardPeriod.ALL -> allSeconds
     }
 }
 
@@ -59,7 +61,8 @@ data class LeaderboardEntry(
 enum class LeaderboardPeriod(val label: String) {
     DAY("Today"),
     WEEK("Week"),
-    MONTH("Month")
+    MONTH("Month"),
+    ALL("All time")
 }
 
 data class LeaderboardState(
@@ -237,6 +240,42 @@ object LeaderboardService {
 
             val nameUpdatedAt = maxOf(settings.displayNameUpdatedAt, remote?.nameUpdatedAt ?: 0L)
             val tagsUpdatedAt = maxOf(settings.publicTagsUpdatedAt, remote?.tagsUpdatedAt ?: 0L)
+            if (Backend.isSelfHosted) {
+                val entry = SelfHostedApi.entryJson(
+                    displayName = effectiveName,
+                    nameUpdatedAt = nameUpdatedAt,
+                    tagsUpdatedAt = tagsUpdatedAt,
+                    dayKey = today,
+                    weekKey = weekKey,
+                    monthKey = monthKey,
+                    updatedAt = System.currentTimeMillis(),
+                    device = StoreRepository.deviceId,
+                    tags = mergedTags
+                )
+                val outcome = try {
+                    SelfHostedApi.leaderboardPut(
+                        uid = uid,
+                        token = token,
+                        baseUpdateTime = remote?.updateTime.orEmpty(),
+                        entry = entry
+                    )
+                } catch (error: Exception) {
+                    _state.value = _state.value.copy(error = networkMessage(error))
+                    return@withContext false
+                }
+                if (outcome.ok) {
+                    _state.value = _state.value.copy(
+                        publishedAt = System.currentTimeMillis(),
+                        error = ""
+                    )
+                    return@withContext true
+                }
+                if (outcome.conflict) return@repeat
+                _state.value = _state.value.copy(
+                    error = outcome.message.ifBlank { "Could not publish the leaderboard entry" }
+                )
+                return@withContext false
+            }
             val body = JSONObject()
                 .put(
                     "fields",
@@ -322,7 +361,7 @@ object LeaderboardService {
         if (!AuthService.ensureFreshToken()) {
             _state.value = _state.value.copy(
                 loading = false,
-                error = "Your session is still here; Firebase could not refresh it right now"
+                error = "Your session is still here; ${Backend.label} could not refresh it right now"
             )
             return@withContext false
         }
@@ -332,6 +371,38 @@ object LeaderboardService {
             return@withContext false
         }
         _state.value = _state.value.copy(loading = true, error = "")
+        if (Backend.isSelfHosted) {
+            val listed = try {
+                SelfHostedApi.leaderboardList(token)
+            } catch (error: SelfHostedApi.HttpError) {
+                _state.value = _state.value.copy(loading = false, error = error.message)
+                return@withContext false
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(
+                    loading = false,
+                    error = networkMessage(error)
+                )
+                return@withContext false
+            }
+            val own = listed.firstOrNull { it.uid == AuthService.uid() }
+            if (own != null) {
+                val activeIds = StoreRepository.currentStore.activeTags.map { it.id }.toSet()
+                StoreRepository.adoptLeaderboardSettings(
+                    displayName = own.displayName,
+                    nameUpdatedAt = own.nameUpdatedAt,
+                    publicTagIds = own.tags.map { it.id }.filter { it in activeIds }.toSet(),
+                    tagsUpdatedAt = own.tagsUpdatedAt
+                )
+            }
+            _state.value = LeaderboardState(
+                entries = listed.sortedByDescending { it.updatedAt },
+                loading = false,
+                error = "",
+                loadedAt = System.currentTimeMillis(),
+                publishedAt = _state.value.publishedAt
+            )
+            return@withContext true
+        }
         val entries = ArrayList<LeaderboardEntry>()
         var pageToken = ""
         try {
@@ -432,6 +503,7 @@ object LeaderboardService {
             var day = 0L
             var week = 0L
             var month = 0L
+            var allTime = 0L
             for (session in sessions) {
                 if (session.tagId != tag.id) continue
                 // Split at midnight so a session that crosses into a new day
@@ -440,6 +512,7 @@ object LeaderboardService {
                     if (part.dayKey == todayKey) day += part.seconds
                     if (part.dayKey in weekDays) week += part.seconds
                     if (part.dayKey >= monthStart && part.dayKey <= todayKey) month += part.seconds
+                    allTime += part.seconds
                 }
             }
             LeaderboardTag(
@@ -452,7 +525,8 @@ object LeaderboardService {
                 updatedAt = tag.updatedAt,
                 daySeconds = day,
                 weekSeconds = week,
-                monthSeconds = month
+                monthSeconds = month,
+                allSeconds = allTime
             )
         }
     }
@@ -504,7 +578,8 @@ object LeaderboardService {
                     monthSeconds = if (local != null) {
                         if (sameMonth) maxOf(local.monthSeconds, remoteTag?.monthSeconds ?: 0L)
                         else local.monthSeconds
-                    } else if (sameMonth) remoteTag?.monthSeconds ?: 0L else 0L
+                    } else if (sameMonth) remoteTag?.monthSeconds ?: 0L else 0L,
+                    allSeconds = maxOf(local?.allSeconds ?: 0L, remoteTag?.allSeconds ?: 0L)
                 )
             )
         }
@@ -530,6 +605,7 @@ object LeaderboardService {
                             .put("day", integerValue(tag.daySeconds))
                             .put("week", integerValue(tag.weekSeconds))
                             .put("month", integerValue(tag.monthSeconds))
+                            .put("all", integerValue(tag.allSeconds))
                     )
                 )
             )
@@ -538,6 +614,27 @@ object LeaderboardService {
     }
 
     private fun fetchRemote(uid: String, token: String): RemoteBoard? {
+        if (Backend.isSelfHosted) {
+            return try {
+                val remote = SelfHostedApi.leaderboardFetch(uid, token) ?: return null
+                RemoteBoard(
+                    updateTime = remote.updateTime,
+                    displayName = remote.displayName,
+                    nameUpdatedAt = remote.nameUpdatedAt,
+                    tags = remote.tags.sortedByDescending { it.daySeconds + it.weekSeconds + it.monthSeconds },
+                    tagsUpdatedAt = remote.tagsUpdatedAt,
+                    dayKey = remote.dayKey,
+                    weekKey = remote.weekKey,
+                    monthKey = remote.monthKey,
+                    updatedAt = remote.updatedAt
+                )
+            } catch (error: SelfHostedApi.HttpError) {
+                val body = JSONObject()
+                    .put("error", JSONObject().put("message", error.message))
+                    .toString()
+                throw HttpFailure(error.code, body)
+            }
+        }
         val request = Request.Builder()
             .url("$BASE/${encode(uid)}?key=${FirebaseConfig.API_KEY}")
             .header("Accept", "application/json")
@@ -589,7 +686,8 @@ object LeaderboardService {
             updatedAt = longField(fields, "updatedAt"),
             daySeconds = longField(fields, "day"),
             weekSeconds = longField(fields, "week"),
-            monthSeconds = longField(fields, "month")
+            monthSeconds = longField(fields, "month"),
+            allSeconds = longField(fields, "all")
         )
 
     private fun longField(fields: JSONObject, key: String): Long =
@@ -633,6 +731,13 @@ object LeaderboardService {
      */
     private fun deleteRemote(uid: String, token: String, updateTime: String): Boolean? {
         if (uid.isBlank() || token.isBlank()) return false
+        if (Backend.isSelfHosted) {
+            val deleted = SelfHostedApi.leaderboardDelete(uid, token, updateTime)
+            if (deleted == false) {
+                _state.value = _state.value.copy(error = "Could not remove the public leaderboard entry")
+            }
+            return deleted
+        }
         val url = buildString {
             append(BASE)
             append("/")
@@ -693,9 +798,9 @@ object LeaderboardService {
     }
 
     private fun networkMessage(error: Exception): String = when (error) {
-        is SocketTimeoutException -> "Firebase did not answer in time"
-        is UnknownHostException -> "Could not reach Firebase"
-        is IOException -> "Could not reach Firebase"
+        is SocketTimeoutException -> "${Backend.label.replaceFirstChar { it.uppercase() }} did not answer in time"
+        is UnknownHostException -> "Could not reach ${Backend.label}"
+        is IOException -> "Could not reach ${Backend.label}"
         else -> error.message?.takeIf { it.isNotBlank() } ?: "Leaderboard failed"
     }
 }

@@ -66,6 +66,7 @@ object AuthService {
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
+        Backend.init(context)
         prefs = SecurePrefs(context.applicationContext)
         val email = prefs.getString(PREF_EMAIL)
         val uid = prefs.getString(PREF_UID)
@@ -95,6 +96,10 @@ object AuthService {
     suspend fun linkEmail(email: String, password: String): Boolean = withContext(Dispatchers.IO) {
         if (!isSignedIn()) {
             setError("Sign in first")
+            return@withContext false
+        }
+        if (Backend.isSelfHosted) {
+            setError("Self-hosted accounts already use email and password on your server")
             return@withContext false
         }
         if (!ensureFreshToken()) {
@@ -142,8 +147,16 @@ object AuthService {
         // uses the token that is still valid at this moment.
         val uid = _state.value.uid
         val token = prefs.getSecret(PREF_ID_TOKEN)
+        val refresh = prefs.getSecret(PREF_REFRESH)
         if (uid.isNotBlank() && token.isNotBlank()) {
-            scope.launch { LeaderboardService.clearRemote(uid, token) }
+            scope.launch {
+                LeaderboardService.clearRemote(uid, token)
+                if (Backend.isSelfHosted && refresh.isNotBlank()) {
+                    SelfHostedApi.authLogout(refresh)
+                }
+            }
+        } else if (Backend.isSelfHosted && refresh.isNotBlank()) {
+            scope.launch { SelfHostedApi.authLogout(refresh) }
         }
         prefs.putString(PREF_EMAIL, "")
         prefs.putString(PREF_UID, "")
@@ -174,6 +187,7 @@ object AuthService {
     private fun refreshLocked(): Boolean {
         val refresh = prefs.getSecret(PREF_REFRESH)
         if (refresh.isBlank()) return false
+        if (Backend.isSelfHosted) return refreshLockedSelfHosted(refresh)
         val body = FormBody.Builder()
             .add("grant_type", "refresh_token")
             .add("refresh_token", refresh)
@@ -223,6 +237,45 @@ object AuthService {
         }
     }
 
+    private fun refreshLockedSelfHosted(refresh: String): Boolean {
+        return try {
+            val tokens = SelfHostedApi.authRefresh(refresh)
+            prefs.putString(PREF_EMAIL, tokens.email.ifBlank { prefs.getString(PREF_EMAIL) })
+            prefs.putString(PREF_UID, tokens.uid)
+            prefs.putSecret(PREF_ID_TOKEN, tokens.idToken)
+            prefs.putSecret(PREF_REFRESH, tokens.refreshToken)
+            prefs.putString(
+                PREF_EXPIRES,
+                (System.currentTimeMillis() + tokens.expiresIn * 1000L).toString()
+            )
+            _state.value = _state.value.copy(uid = tokens.uid)
+            true
+        } catch (error: SelfHostedApi.HttpError) {
+            // Only a rejected/revoked refresh token ends the session. A 5xx or
+            // network problem keeps the saved session for the next attempt.
+            if (error.code == 401 || error.code == 403 ||
+                error.errorCode.contains("TOKEN") || error.errorCode.contains("USER")
+            ) {
+                signOut()
+                _state.value = _state.value.copy(error = "Your session ended. Sign in again.")
+            }
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun storeSession(email: String, tokens: SelfHostedApi.AuthTokens) {
+        prefs.putString(PREF_EMAIL, email)
+        prefs.putString(PREF_UID, tokens.uid)
+        prefs.putSecret(PREF_ID_TOKEN, tokens.idToken)
+        prefs.putSecret(PREF_REFRESH, tokens.refreshToken)
+        prefs.putString(
+            PREF_EXPIRES,
+            (System.currentTimeMillis() + tokens.expiresIn * 1000L).toString()
+        )
+    }
+
     private suspend fun authenticate(path: String, email: String, password: String): Boolean =
         withContext(Dispatchers.IO) {
             val clean = email.trim()
@@ -231,7 +284,37 @@ object AuthService {
                 return@withContext false
             }
             _state.value = _state.value.copy(busy = true, error = "")
-            try {
+            if (Backend.isSelfHosted) {
+                if (Backend.serverUrl.isBlank()) {
+                    setError("Set your self-hosted server URL first")
+                    _state.value = _state.value.copy(busy = false)
+                    return@withContext false
+                }
+                try {
+                    val tokens = if (path.contains("signUp")) {
+                        SelfHostedApi.authRegister(clean, password)
+                    } else {
+                        SelfHostedApi.authLogin(clean, password)
+                    }
+                    storeSession(clean, tokens)
+                    _state.value = AuthState(
+                        email = clean,
+                        uid = tokens.uid,
+                        signedIn = true,
+                        busy = true,
+                        error = ""
+                    )
+                    true
+                } catch (error: SelfHostedApi.HttpError) {
+                    setError(error.message)
+                    false
+                } catch (error: Exception) {
+                    setError(networkMessage(error))
+                    false
+                } finally {
+                    _state.value = _state.value.copy(busy = false)
+                }
+            } else try {
                 val body = JSONObject()
                     .put("email", clean)
                     .put("password", password)
@@ -314,9 +397,9 @@ object AuthService {
     }
 
     private fun networkMessage(error: Exception): String = when (error) {
-        is SocketTimeoutException -> "Firebase did not answer in time"
-        is UnknownHostException -> "Could not reach Firebase"
-        is IOException -> "Could not reach Firebase"
+        is SocketTimeoutException -> "${Backend.label.replaceFirstChar { it.uppercase() }} did not answer in time"
+        is UnknownHostException -> "Could not reach ${Backend.label}"
+        is IOException -> "Could not reach ${Backend.label}"
         else -> error.message?.takeIf { it.isNotBlank() } ?: "Sign-in failed"
     }
 }

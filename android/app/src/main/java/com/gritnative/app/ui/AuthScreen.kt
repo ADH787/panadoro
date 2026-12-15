@@ -18,6 +18,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,9 +59,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -70,18 +73,25 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gritnative.app.data.AuthService
+import com.gritnative.app.data.Backend
 import com.gritnative.app.data.FirestoreSync
 import com.gritnative.app.data.LeaderboardService
 import com.gritnative.app.data.StoreRepository
 import com.gritnative.app.ui.components.AmbientBackdrop
+import com.gritnative.app.ui.components.DoodleBackdrop
 import com.gritnative.app.ui.components.EntranceWindow
 import com.gritnative.app.ui.components.GritField
 import com.gritnative.app.ui.components.LocalEntranceWindow
+import com.gritnative.app.ui.components.MaterialYouBackdrop
+import com.gritnative.app.ui.components.PanadoroSticker
 import com.gritnative.app.ui.components.RoundIconButton
 import com.gritnative.app.ui.components.ShapeBadge
 import com.gritnative.app.ui.components.StaggeredEntry
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import kotlinx.coroutines.launch
 
 /**
@@ -96,14 +106,52 @@ fun AuthScreen(
 ) {
     val auth by AuthService.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val selfHosted = Backend.isSelfHosted
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var serverUrl by remember { mutableStateOf(if (selfHosted) Backend.serverUrl else "") }
+    var serverStatus by remember { mutableStateOf("") }
+    var serverOk by remember { mutableStateOf(false) }
+    var checkingServer by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
+    fun applyServerUrl() {
+        if (!selfHosted) return
+        val normalized = Backend.normalizeUrl(serverUrl)
+        serverUrl = normalized
+        Backend.serverUrl = normalized
+    }
+
+    fun testServer() {
+        if (checkingServer) return
+        applyServerUrl()
+        val target = Backend.serverUrl
+        if (target.isBlank()) {
+            serverOk = false
+            serverStatus = "Enter your server URL first"
+            return
+        }
+        checkingServer = true
+        serverStatus = "Checking…"
+        scope.launch {
+            val health = Backend.testConnection(target)
+            serverOk = health.ok
+            serverStatus = if (health.ok) {
+                "Connected" + (if (health.version.isNotBlank()) " · v${health.version}" else "") +
+                    (if (!health.allowRegistration) " · sign-ups are closed" else "")
+            } else {
+                health.message
+            }
+            checkingServer = false
+        }
+    }
+
     val transition = rememberInfiniteTransition(label = "auth-logo")
-    val float by transition.animateFloat(
+    // Read inside graphicsLayer only: the logo floats without recomposing the
+    // whole sign-in form every frame.
+    val float = transition.animateFloat(
         initialValue = -1f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -112,7 +160,7 @@ fun AuthScreen(
         ),
         label = "auth-float"
     )
-    val breathe by transition.animateFloat(
+    val breathe = transition.animateFloat(
         initialValue = 0.96f,
         targetValue = 1.04f,
         animationSpec = infiniteRepeatable(
@@ -124,6 +172,7 @@ fun AuthScreen(
 
     fun submit() {
         if (auth.busy) return
+        applyServerUrl()
         scope.launch {
             val ok = if (creating) {
                 AuthService.createAccount(email, password)
@@ -150,12 +199,11 @@ fun AuthScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        AmbientBackdrop(
-            modifier = Modifier.fillMaxSize(),
-            first = MaterialTheme.colorScheme.primary,
-            second = MaterialTheme.colorScheme.tertiary,
-            third = MaterialTheme.colorScheme.secondary
-        )
+        if (LocalPanadoro.current != null) {
+            DoodleBackdrop(Modifier.fillMaxSize())
+        } else {
+            MaterialYouBackdrop(Modifier.fillMaxSize())
+        }
 
         CompositionLocalProvider(
             LocalEntranceWindow provides remember { EntranceWindow() }
@@ -173,19 +221,26 @@ fun AuthScreen(
             Spacer(Modifier.height(18.dp))
             StaggeredEntry(index = 0) {
                 Box(
-                    modifier = Modifier
-                        .scale(breathe)
-                        .rotate(float * 3.5f)
+                    modifier = Modifier.graphicsLayer {
+                        val b = breathe.value
+                        scaleX = b
+                        scaleY = b
+                        rotationZ = float.value * 3.5f
+                    }
                 ) {
-                    ShapeBadge(
-                        symbol = "local_fire_department",
-                        shapeName = "Cookie12Sided",
-                        container = MaterialTheme.colorScheme.primary,
-                        content = MaterialTheme.colorScheme.onPrimary,
-                        size = 96.dp,
-                        iconSize = 50.dp,
-                        filled = true
-                    )
+                    if (LocalPanadoro.current != null) {
+                        PanadoroSticker(size = 104.dp, seed = 2)
+                    } else {
+                        ShapeBadge(
+                            symbol = "local_fire_department",
+                            shapeName = "Cookie12Sided",
+                            container = MaterialTheme.colorScheme.primary,
+                            content = MaterialTheme.colorScheme.onPrimary,
+                            size = 96.dp,
+                            iconSize = 50.dp,
+                            filled = true
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -195,12 +250,17 @@ fun AuthScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 36.sp,
                     lineHeight = 41.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = if (LocalPanadoro.current != null) Grit.displayFamily else null
                 )
             }
             StaggeredEntry(index = 2) {
                 Text(
-                    text = "Habits, tasks and focus — in one quiet place",
+                    text = if (selfHosted) {
+                        "Habits, tasks and focus — on your own server"
+                    } else {
+                        "Habits, tasks and focus — in one quiet place"
+                    },
                     color = Grit.colors.subtext,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
@@ -210,11 +270,30 @@ fun AuthScreen(
             Spacer(Modifier.height(26.dp))
 
             StaggeredEntry(index = 3, modifier = Modifier.fillMaxWidth()) {
+                val palette = LocalPanadoro.current
+                val cardShape = panadoroShape(32.dp, seed = 10)
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(32.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f),
-                    shadowElevation = 18.dp
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (palette != null) {
+                                Modifier.shadow(18.dp, cardShape, clip = false)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    shape = cardShape,
+                    color = if (palette != null) {
+                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                    border = if (palette != null) {
+                        BorderStroke(2.8.dp, palette.cream)
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    },
+                    shadowElevation = if (palette != null) 18.dp else 0.dp
                 ) {
                     Column(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
@@ -245,6 +324,45 @@ fun AuthScreen(
                                     color = Grit.colors.subtext,
                                     fontSize = 11.5.sp,
                                     lineHeight = 16.sp
+                                )
+                            }
+                        }
+
+                        if (selfHosted) {
+                            GritField(
+                                value = serverUrl,
+                                onValueChange = {
+                                    serverUrl = it
+                                    serverStatus = ""
+                                    AuthService.clearError()
+                                },
+                                caption = "Server URL",
+                                placeholder = "https://panadoro.example.com",
+                                symbol = "dns",
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Next
+                                ),
+                                trailing = {
+                                    RoundIconButton(
+                                        symbol = "sync",
+                                        onClick = { testServer() },
+                                        size = 30.dp,
+                                        iconSize = 16.dp,
+                                        container = Color.Transparent,
+                                        content = if (serverOk) Grit.colors.success
+                                        else MaterialTheme.colorScheme.primary,
+                                        enabled = !checkingServer
+                                    )
+                                }
+                            )
+                            if (serverStatus.isNotBlank()) {
+                                Text(
+                                    text = serverStatus,
+                                    color = if (serverOk) Grit.colors.success
+                                    else MaterialTheme.colorScheme.error,
+                                    fontSize = 10.5.sp,
+                                    lineHeight = 14.sp
                                 )
                             }
                         }
@@ -318,8 +436,16 @@ fun AuthScreen(
                             enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { -it / 3 },
                             exit = fadeOut(tween(120))
                         ) {
+                            val errorShape = panadoroShape(14.dp, seed = 90)
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.then(
+                                    if (LocalPanadoro.current != null) {
+                                        Modifier.panadoroDropShadow(errorShape, offsetY = 2.dp, alpha = 0.3f)
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                                shape = errorShape,
                                 color = MaterialTheme.colorScheme.errorContainer,
                                 contentColor = MaterialTheme.colorScheme.onErrorContainer
                             ) {
@@ -368,7 +494,11 @@ fun AuthScreen(
                                             strokeWidth = 2.4.dp,
                                             color = MaterialTheme.colorScheme.onPrimary
                                         )
-                                        Text("Talking to Firebase…", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            if (selfHosted) "Contacting your server…" else "Talking to Firebase…",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
                                     } else {
                                         Symbol(if (isCreating) "person" else "arrow_forward", size = 19.dp)
                                         Text(
@@ -422,8 +552,13 @@ fun AuthScreen(
             }
             StaggeredEntry(index = 5) {
                 Text(
-                    text = "Your habits, tasks and notes stay private. The leaderboard only " +
-                        "sees the tags you choose to publish.",
+                    text = if (selfHosted) {
+                        "Everything stays on the server you run. The leaderboard only " +
+                            "sees the tags you choose to publish."
+                    } else {
+                        "Your habits, tasks and notes stay private. The leaderboard only " +
+                            "sees the tags you choose to publish."
+                    },
                     color = Grit.colors.subtext.copy(alpha = 0.8f),
                     fontSize = 9.5.sp,
                     lineHeight = 13.sp,

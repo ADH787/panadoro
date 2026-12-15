@@ -39,6 +39,7 @@ class GritApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.gritnative.app.data.Backend.init(this)
         AuthService.init(this)
         StoreRepository.init(this)
         CompletionAlert.createChannels(this)

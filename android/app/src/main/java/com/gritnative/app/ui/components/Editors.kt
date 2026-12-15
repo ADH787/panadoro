@@ -1,5 +1,6 @@
 package com.gritnative.app.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,10 +59,13 @@ import com.gritnative.app.data.formatMinutesShort
 import com.gritnative.app.data.newId
 import com.gritnative.app.ui.theme.Grit
 import com.gritnative.app.ui.theme.GritIconPickerIcons
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
 import com.gritnative.app.ui.theme.accentColors
 import com.gritnative.app.ui.theme.isHexColor
 import com.gritnative.app.ui.theme.mostReadable
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import com.gritnative.app.ui.theme.tagColors
 import kotlinx.coroutines.launch
 
@@ -130,15 +134,38 @@ fun IconGrid(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val palette = LocalPanadoro.current
         GritIconPickerIcons.forEach { icon ->
             val active = icon == selected
+            val shape = if (active) {
+                panadoroShape(14.dp, seed = icon.hashCode())
+            } else {
+                panadoroShape(1000.dp, seed = icon.hashCode())
+            }
             Surface(
                 onClick = { onSelect(icon) },
-                modifier = Modifier.size(44.dp),
-                shape = if (active) RoundedCornerShape(14.dp) else CircleShape,
+                modifier = Modifier
+                    .size(44.dp)
+                    .then(
+                        if (palette != null) {
+                            Modifier.panadoroDropShadow(
+                                shape = shape,
+                                offsetY = if (active) 2.4.dp else 1.5.dp,
+                                alpha = if (active) 0.42f else 0.2f
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
+                shape = shape,
                 color = if (active) accent else Grit.colors.field,
                 contentColor = if (active) mostReadable(accent, listOf(Color.White, Color(0xFF17130F)))
-                else MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = if (palette != null && !active) {
+                    BorderStroke(2.2.dp, palette.cream)
+                } else {
+                    null
+                }
             ) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Symbol(
@@ -175,14 +202,34 @@ fun DayChips(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        val palette = LocalPanadoro.current
         order.forEach { day ->
             val active = day in selected
+            val shape = panadoroShape(13.dp, seed = 60 + day)
             Surface(
                 onClick = { onToggle(day) },
-                modifier = Modifier.weight(1f).height(42.dp),
-                shape = RoundedCornerShape(13.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .then(
+                        if (palette != null) {
+                            Modifier.panadoroDropShadow(
+                                shape = shape,
+                                offsetY = if (active) 2.2.dp else 1.4.dp,
+                                alpha = if (active) 0.4f else 0.2f
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
+                shape = shape,
                 color = if (active) accentContainer else Grit.colors.field,
-                contentColor = if (active) onAccentContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                contentColor = if (active) onAccentContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = if (palette != null && !active) {
+                    BorderStroke(2.dp, palette.cream)
+                } else {
+                    null
+                }
             ) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(

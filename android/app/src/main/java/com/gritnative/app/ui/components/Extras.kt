@@ -45,7 +45,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
 import com.gritnative.app.ui.theme.Symbol
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -66,6 +69,7 @@ fun WavyRing(
     strokeWidth: Dp = 7.dp,
     amplitude: Dp = 1.8.dp,
     wavy: Boolean = false,
+    centerFill: Color? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     WavyRingCanvas(
@@ -76,6 +80,7 @@ fun WavyRing(
         strokeWidth = strokeWidth,
         amplitude = amplitude,
         wavy = wavy,
+        centerFill = centerFill,
         content = content
     )
 }
@@ -95,6 +100,7 @@ fun LiveWavyRing(
     strokeWidth: Dp = 7.dp,
     amplitude: Dp = 1.8.dp,
     wavy: Boolean = false,
+    centerFill: Color? = null,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     val clock = remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -115,6 +121,7 @@ fun LiveWavyRing(
         strokeWidth = strokeWidth,
         amplitude = amplitude,
         wavy = wavy,
+        centerFill = centerFill,
         content = content
     )
 }
@@ -128,53 +135,157 @@ private fun WavyRingCanvas(
     strokeWidth: Dp,
     amplitude: Dp,
     wavy: Boolean,
+    centerFill: Color?,
     content: @Composable BoxScope.() -> Unit
 ) {
     // The wave never pops between shapes: pausing flattens it and resuming
     // raises it again over one calm motion, exactly like the desktop ring.
-    val waveAmount by animateFloatAsState(
+    // The animated value is read inside the draw pass only, so the morph
+    // invalidates the canvas without recomposing this composable every frame.
+    val waveAmount = animateFloatAsState(
         targetValue = if (wavy) 1f else 0f,
-        animationSpec = tween(520, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing),
         label = "wavy-ring-amount"
     )
+    val palette = LocalPanadoro.current
+    // Reused across frames so a running ring does not allocate two Paths on
+    // every vsync tick.
+    val ringPath = remember { Path() }
+    val arcPath = remember { Path() }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val stroke = strokeWidth.toPx()
-            val radius = ((min(size.width, size.height) - stroke) / 2f).coerceAtLeast(1f)
+            val blackLine = if (palette != null) 2.8.dp.toPx() else 0f
+            // Leave room for the ink outline so it is never sliced off at the
+            // edge of the canvas.
+            val radius = ((min(size.width, size.height) - stroke - blackLine) / 2f)
+                .coerceAtLeast(1f)
             val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(
-                color = track,
-                radius = radius,
-                center = center,
-                style = Stroke(width = stroke)
-            )
-            val fraction = progress().coerceIn(0f, 1f)
-            if (fraction <= 0.0005f) return@Canvas
-            val sweep = 360f * fraction
-            val steps = (sweep * 1.5f).roundToInt().coerceAtLeast(3)
-            val wave = amplitude.toPx() * waveAmount
-            val path = Path()
-            for (index in 0..steps) {
-                // The wave hangs on the arc's own degrees, anchored at the
-                // twelve-o'clock start, so the pattern stays exactly where it
-                // was drawn while the countdown drains — no crawling, no
-                // sliding around the dial.
-                val arcDegrees = sweep * index / steps
-                val theta = Math.toRadians((-90.0 + arcDegrees))
-                val ripple = (sin(arcDegrees * Math.PI / 180.0 * WAVES) * wave).toFloat()
-                val r = radius + ripple
-                val x = center.x + (r * cos(theta)).toFloat()
-                val y = center.y + (r * sin(theta)).toFloat()
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            if (centerFill != null) {
+                drawCircle(
+                    centerFill,
+                    (radius - stroke / 2f - blackLine / 2f).coerceAtLeast(1f),
+                    center
+                )
             }
-            drawPath(
-                path = path,
-                color = color,
-                style = Stroke(width = stroke, cap = StrokeCap.Round)
-            )
+            val fraction = progress().coerceIn(0f, 1f)
+            val sweep = 360f * fraction
+            val wave = amplitude.toPx() * waveAmount.value
+            // In the Panadoro skin the ink ring sits underneath the track; a
+            // translucent track would let that dark ink bleed through. Flatten
+            // the track against the stage fill instead so it reads as the same
+            // soft tinted band in both the wavy and straight states.
+            val trackColor = if (centerFill != null) {
+                com.gritnative.app.ui.theme.lerpColor(
+                    centerFill,
+                    track.copy(alpha = 1f),
+                    track.alpha
+                )
+            } else {
+                track
+            }
+            if (wave > 0.05f) {
+                // While the ring is wavy, the track and the ink edge ride the
+                // same wave as the progress arc. A straight circle behind the
+                // squiggle would peek out between every crest and trough.
+                val ring = wavyArcPath(ringPath, center, radius, wave, 360f)
+                if (palette != null) {
+                    drawPath(
+                        path = ring,
+                        color = palette.ink,
+                        style = Stroke(width = stroke + blackLine, cap = StrokeCap.Round)
+                    )
+                }
+                drawPath(
+                    path = ring,
+                    color = trackColor,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+                if (fraction > 0.0005f) {
+                    val path = wavyArcPath(arcPath, center, radius, wave, sweep)
+                    if (palette != null) {
+                        drawPath(
+                            path = path,
+                            color = palette.ink,
+                            style = Stroke(width = stroke + blackLine, cap = StrokeCap.Round)
+                        )
+                    }
+                    drawPath(
+                        path = path,
+                        color = color,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                }
+            } else {
+                if (palette != null) {
+                    drawCircle(
+                        color = palette.ink,
+                        radius = radius,
+                        center = center,
+                        style = Stroke(width = stroke + blackLine)
+                    )
+                }
+                drawCircle(
+                    color = trackColor,
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = stroke)
+                )
+                if (fraction > 0.0005f) {
+                    val topLeft = Offset(center.x - radius, center.y - radius)
+                    val arcSize = androidx.compose.ui.geometry.Size(radius * 2f, radius * 2f)
+                    if (palette != null) {
+                        drawArc(
+                            color = palette.ink,
+                            startAngle = -90f,
+                            sweepAngle = sweep,
+                            useCenter = false,
+                            topLeft = topLeft,
+                            size = arcSize,
+                            style = Stroke(width = stroke + blackLine, cap = StrokeCap.Round)
+                        )
+                    }
+                    drawArc(
+                        color = color,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = topLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke, cap = StrokeCap.Round)
+                    )
+                }
+            }
         }
         content()
     }
+}
+
+/**
+ * The wave hangs on the arc's own degrees, anchored at the twelve-o'clock
+ * start, so the pattern stays exactly where it was drawn while the countdown
+ * drains — no crawling, no sliding around the dial.
+ */
+private fun wavyArcPath(
+    path: Path,
+    center: Offset,
+    radius: Float,
+    wave: Float,
+    sweepDegrees: Float
+): Path {
+    path.reset()
+    if (sweepDegrees <= 0f) return path
+    val steps = (sweepDegrees * 0.7f).roundToInt().coerceAtLeast(3)
+    for (index in 0..steps) {
+        val arcDegrees = sweepDegrees * index / steps
+        val theta = Math.toRadians((-90.0 + arcDegrees))
+        val ripple = (sin(arcDegrees * Math.PI / 180.0 * WAVES) * wave).toFloat()
+        val r = radius + ripple
+        val x = center.x + (r * cos(theta)).toFloat()
+        val y = center.y + (r * sin(theta)).toFloat()
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    return path
 }
 
 data class SegmentOption<T>(val value: T, val label: String, val symbol: String? = null)
@@ -190,10 +301,24 @@ fun <T> SegmentedSelector(
     accentContainer: Color = MaterialTheme.colorScheme.primaryContainer,
     onAccentContainer: Color = MaterialTheme.colorScheme.onPrimaryContainer
 ) {
+    val dense = options.size > 3
+    val iconSize = if (dense) 13.dp else 15.dp
+    val iconGap = if (dense) 3.dp else 5.dp
+    val segmentPadding = if (dense) 3.dp else 6.dp
+    val labelSize = if (dense) 10.5.sp else 11.5.sp
+    val palette = LocalPanadoro.current
+    val selectorShape = panadoroShape(1000.dp, seed = 9)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = CircleShape,
-        color = Grit.colors.field
+        modifier = modifier.fillMaxWidth().then(
+            if (palette != null) {
+                Modifier.panadoroDropShadow(selectorShape, offsetY = 3.dp, alpha = 0.45f)
+            } else {
+                Modifier
+            }
+        ),
+        shape = selectorShape,
+        color = Grit.colors.field,
+        border = if (palette != null) BorderStroke(2.4.dp, palette.cream) else null
     ) {
         Row(
             modifier = Modifier.padding(4.dp),
@@ -217,14 +342,26 @@ fun <T> SegmentedSelector(
                     animationSpec = spring(dampingRatio = 0.55f, stiffness = 460f),
                     label = "segment-symbol-scale"
                 )
+                val segmentShape = if (palette != null) {
+                    panadoroShape(16.dp, seed = option.label.hashCode())
+                } else {
+                    RoundedCornerShape(16.dp)
+                }
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .height(38.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .then(
+                            if (palette != null && active) {
+                                Modifier.panadoroDropShadow(segmentShape, offsetY = 2.dp, alpha = 0.4f)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clip(segmentShape)
                         .background(segmentColor)
                         .clickable { onSelect(option.value) }
-                        .padding(horizontal = 6.dp),
+                        .padding(horizontal = segmentPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -232,17 +369,17 @@ fun <T> SegmentedSelector(
                         Symbol(
                             option.symbol,
                             modifier = Modifier.scale(symbolScale),
-                            size = 15.dp,
+                            size = iconSize,
                             color = segmentContent,
                             filled = active
                         )
-                        Box(Modifier.size(5.dp))
+                        Box(Modifier.size(iconGap))
                     }
                     Text(
                         text = option.label,
                         color = segmentContent,
-                        fontSize = 11.5.sp,
-                        lineHeight = 14.sp,
+                        fontSize = labelSize,
+                        lineHeight = (labelSize.value + 2.5f).sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -260,17 +397,50 @@ fun GritPanel(
     container: Color = MaterialTheme.colorScheme.surfaceContainerLow,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     borderColor: Color? = null,
+    animateEntrance: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    StaggeredEntry {
-        Surface(
-            modifier = modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = container,
-            border = borderColor?.let { BorderStroke(1.dp, it) }
-        ) {
-            Column(modifier = Modifier.padding(contentPadding), content = content)
+    if (animateEntrance) {
+        StaggeredEntry {
+            GritPanelSurface(modifier, container, contentPadding, borderColor, content)
         }
+    } else {
+        // Stats builds several data-heavy panels at once; skipping the staged
+        // entrance lets the whole page appear on the first frame instead of
+        // composing cards one delay at a time.
+        GritPanelSurface(modifier, container, contentPadding, borderColor, content)
+    }
+}
+
+@Composable
+private fun GritPanelSurface(
+    modifier: Modifier,
+    container: Color,
+    contentPadding: PaddingValues,
+    borderColor: Color?,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = LocalPanadoro.current
+    val shape = panadoroShape(24.dp, seed = 4)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (palette != null) {
+                    Modifier.panadoroDropShadow(shape, offsetY = 4.dp, alpha = 0.5f)
+                } else {
+                    Modifier
+                }
+            ),
+        shape = shape,
+        color = container,
+        border = when {
+            palette != null -> BorderStroke(2.6.dp, palette.cream)
+            borderColor != null -> BorderStroke(1.dp, borderColor)
+            else -> null
+        }
+    ) {
+        Column(modifier = Modifier.padding(contentPadding), content = content)
     }
 }
 

@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -56,6 +57,9 @@ import com.gritnative.app.ui.components.GritButton
 import com.gritnative.app.ui.components.GritButtonStyle
 import com.gritnative.app.ui.components.ShapeBadge
 import com.gritnative.app.ui.theme.Grit
+import com.gritnative.app.ui.theme.LocalPanadoro
+import com.gritnative.app.ui.theme.panadoroDropShadow
+import com.gritnative.app.ui.theme.panadoroShape
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -177,8 +181,17 @@ fun CelebrationOverlay(
                     // A wide card keeps a calm rounded silhouette: the expressive
                     // polygons are normalised for square badges and stretch into
                     // spikes across a card this wide.
+                    val palette = LocalPanadoro.current
+                    val cardShape = panadoroShape(34.dp, seed = 80)
                     Surface(
-                        shape = RoundedCornerShape(34.dp),
+                        modifier = Modifier.then(
+                            if (palette != null) {
+                                Modifier.shadow(20.dp, cardShape, clip = false)
+                            } else {
+                                Modifier
+                            }
+                        ),
+                        shape = cardShape,
                         color = container,
                         contentColor = onContainer,
                         shadowElevation = 20.dp

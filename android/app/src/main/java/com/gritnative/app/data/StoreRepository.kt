@@ -75,6 +75,9 @@ object StoreRepository {
     private const val PREF_DISPLAY_NAME_AT = "leaderboardDisplayNameUpdatedAt"
     private const val PREF_PUBLIC_TAGS = "leaderboardPublicTags"
     private const val PREF_PUBLIC_TAGS_AT = "leaderboardPublicTagsUpdatedAt"
+    private const val PREF_STATS_ORDER = "statsSectionOrder"
+    private const val PREF_STATS_TAG_ORDER = "statsTagOrder"
+    private const val PREF_WIDGET_OPACITY = "widgetOpacity"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -135,11 +138,11 @@ object StoreRepository {
                 deviceId = id,
                 themeMode = theme,
                 language = prefs.getString(PREF_LANGUAGE, "system"),
-                appFont = if (prefs.getString(PREF_APP_FONT, "titan") == "system") "system" else "titan",
+                appFont = if (prefs.getString(PREF_APP_FONT, "google") == "system") "system" else "google",
                 // "tomato" was the old name for this profile; keep the stored
                 // choice working after the rename.
                 colorProfile = prefs.getString(PREF_COLOR_PROFILE, "dynamic")
-                    .let { if (it == "tomato") "panadoro" else it },
+                    .let { if (it == "tomato" || it == "panadoro") "dynamic" else it },
                 dynamicColor = prefs.getBool(PREF_DYNAMIC, true),
                 amoled = prefs.getBool(PREF_AMOLED, false),
                 weekStartMonday = prefs.getBool(PREF_WEEK_MONDAY, false),
@@ -157,7 +160,20 @@ object StoreRepository {
                 displayName = prefs.getString(PREF_DISPLAY_NAME),
                 displayNameUpdatedAt = prefs.getString(PREF_DISPLAY_NAME_AT).toLongOrNull() ?: 0L,
                 publicTagIds = prefs.getStringSet(PREF_PUBLIC_TAGS),
-                publicTagsUpdatedAt = prefs.getString(PREF_PUBLIC_TAGS_AT).toLongOrNull() ?: 0L
+                publicTagsUpdatedAt = prefs.getString(PREF_PUBLIC_TAGS_AT).toLongOrNull() ?: 0L,
+                statsSectionOrder = prefs.getString(PREF_STATS_ORDER)
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it in STATS_SECTION_IDS }
+                    .distinct()
+                    .let { picked -> picked + STATS_SECTION_IDS.filterNot { it in picked } },
+                statsTagOrder = prefs.getString(PREF_STATS_TAG_ORDER, "")
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct(),
+                widgetOpacity = (prefs.getString(PREF_WIDGET_OPACITY, "1")
+                    .toFloatOrNull() ?: 1f).coerceIn(0f, 1f)
             )
             _settings.value = settings
             _store.value = emptyStore(id)
@@ -314,15 +330,15 @@ object StoreRepository {
     }
 
     fun setAppFont(font: String) {
-        val clean = if (font == "system") "system" else "titan"
+        val clean = if (font == "system") "system" else "google"
         prefs.putString(PREF_APP_FONT, clean)
         updateSettings { it.copy(appFont = clean) }
     }
 
     fun setColorProfile(profile: String) {
-        val requested = if (profile == "tomato") "panadoro" else profile
+        val requested = if (profile == "tomato" || profile == "panadoro") "dynamic" else profile
         val clean = requested.takeIf {
-            it in setOf("dynamic", "forest", "panadoro", "ocean", "amber", "rose", "violet", "slate")
+            it in setOf("dynamic", "forest", "ocean", "amber", "rose", "violet", "slate")
         } ?: "dynamic"
         prefs.putString(PREF_COLOR_PROFILE, clean)
         prefs.putBool(PREF_DYNAMIC, clean == "dynamic")
@@ -357,6 +373,25 @@ object StoreRepository {
         if (hidden) next.add(tabId) else next.remove(tabId)
         prefs.putStringSet(PREF_HIDDEN_TABS, next)
         updateSettings { it.copy(hiddenTabs = next) }
+    }
+
+    fun setStatsSectionOrder(order: List<String>) {
+        val picked = order.filter { it in STATS_SECTION_IDS }.distinct()
+        val clean = picked + STATS_SECTION_IDS.filterNot { it in picked }
+        prefs.putString(PREF_STATS_ORDER, clean.joinToString(","))
+        updateSettings { it.copy(statsSectionOrder = clean) }
+    }
+
+    fun setStatsTagOrder(order: List<String>) {
+        val clean = order.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        prefs.putString(PREF_STATS_TAG_ORDER, clean.joinToString(","))
+        updateSettings { it.copy(statsTagOrder = clean) }
+    }
+
+    fun setWidgetOpacity(opacity: Float) {
+        val clean = opacity.coerceIn(0f, 1f)
+        prefs.putString(PREF_WIDGET_OPACITY, clean.toString())
+        updateSettings { it.copy(widgetOpacity = clean) }
     }
 
     fun setAlarmSound(enabled: Boolean) {
@@ -576,6 +611,16 @@ object StoreRepository {
         val habit = _store.value.habitById(habitId) ?: return
         val today = dateKey()
         val next = if (_store.value.habitDone(habit, today)) 0 else habit.target.coerceAtLeast(1)
+        setHabitEntry(habitId, today, next)
+    }
+
+    /** One tap on a multi-rep habit: add one rep, rolling over to zero if full. */
+    fun incrementHabitToday(habitId: String) {
+        val habit = _store.value.habitById(habitId) ?: return
+        val today = dateKey()
+        val target = habit.target.coerceAtLeast(1)
+        val current = _store.value.habitValue(habitId, today).coerceIn(0, target)
+        val next = if (current >= target) 0 else current + 1
         setHabitEntry(habitId, today, next)
     }
 

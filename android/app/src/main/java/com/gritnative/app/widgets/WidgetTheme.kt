@@ -47,8 +47,10 @@ import com.gritnative.app.data.ThemeMode
 
 /**
  * The in-app theme is Material You first, with a warm green fallback. Widgets
- * use the same rule so a Grit widget feels like a piece of the app instead of
- * a separate remote view.
+ * use the same rule so a Panadoro tile feels like a piece of the app instead
+ * of a separate remote view. The whole palette is laid over the user's
+ * background-opacity choice, so the transparency dial affects the card fill,
+ * the nested surfaces and the chips together while text stays fully readable.
  */
 data class WidgetColors(
     val background: Color,
@@ -66,7 +68,8 @@ data class WidgetColors(
     val success: Color,
     val error: Color,
     val outline: Color,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val opacity: Float = 1f
 )
 
 private val lightWidgetScheme = lightColorScheme(
@@ -91,6 +94,30 @@ private val lightWidgetScheme = lightColorScheme(
     surfaceContainer = Color(0xFFEAEFE9),
     surfaceContainerHigh = Color(0xFFE4EAE4),
     surfaceContainerHighest = Color(0xFFDEE4DE)
+)
+
+private val panadoroWidgetScheme = darkColorScheme(
+    primary = Color(0xFFEF4B33),
+    onPrimary = Color(0xFFFFF0D8),
+    primaryContainer = Color(0xFFEF4B33),
+    onPrimaryContainer = Color(0xFFFFF0D8),
+    tertiary = Color(0xFFFFB43A),
+    tertiaryContainer = Color(0xFFFFB43A),
+    onTertiaryContainer = Color(0xFF20120B),
+    error = Color(0xFFFF7A68),
+    background = Color(0xFF0B1928),
+    onBackground = Color(0xFFFFF0D8),
+    surface = Color(0xFF0B1928),
+    onSurface = Color(0xFFFFF0D8),
+    surfaceVariant = Color(0xFF16304A),
+    onSurfaceVariant = Color(0xFFA8BED6),
+    outline = Color(0xFFFFF0D8),
+    outlineVariant = Color(0xFF35506C),
+    surfaceContainerLowest = Color(0xFF081320),
+    surfaceContainerLow = Color(0xFF102338),
+    surfaceContainer = Color(0xFF142A42),
+    surfaceContainerHigh = Color(0xFF19334E),
+    surfaceContainerHighest = Color(0xFF1E3B59)
 )
 
 private val darkWidgetScheme = darkColorScheme(
@@ -125,46 +152,52 @@ fun widgetColors(context: Context, settings: AppSettings): WidgetColors {
         ThemeMode.SYSTEM -> systemDark
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
+        ThemeMode.PANADORO -> true
     }
-    val dynamic = settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val handDrawn = settings.themeMode == ThemeMode.PANADORO
+    val dynamic = !handDrawn && settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val base = when {
+        handDrawn -> panadoroWidgetScheme
         dynamic && dark -> dynamicDarkColorScheme(context)
         dynamic -> dynamicLightColorScheme(context)
         dark -> darkWidgetScheme
         else -> lightWidgetScheme
     }
-    return paletteFromScheme(base, dark, settings.amoled)
+    return paletteFromScheme(base, dark, settings.amoled, settings.widgetOpacity)
 }
 
 private fun paletteFromScheme(
     scheme: ColorScheme,
     dark: Boolean,
-    amoled: Boolean
+    amoled: Boolean,
+    opacity: Float
 ): WidgetColors {
-    val background = if (amoled && dark) Color.Black else scheme.background
-    val surface = if (amoled && dark) Color(0xFF0E0E0E) else scheme.surfaceContainerLow
-    val surfaceHigh = if (amoled && dark) Color(0xFF1C1C1C) else scheme.surfaceContainerHigh
+    val alpha = opacity.coerceIn(0f, 1f)
+    val solidBackground = if (amoled && dark) Color.Black else scheme.background
+    val solidSurface = if (amoled && dark) Color(0xFF0E0E0E) else scheme.surfaceContainerLow
+    val solidSurfaceHigh = if (amoled && dark) Color(0xFF1C1C1C) else scheme.surfaceContainerHigh
     return WidgetColors(
-        background = background,
-        surface = surface,
-        surfaceHigh = surfaceHigh,
+        background = solidBackground.copy(alpha = alpha),
+        surface = solidSurface.copy(alpha = alpha * 0.82f),
+        surfaceHigh = solidSurfaceHigh.copy(alpha = alpha * 0.92f),
         text = scheme.onSurface,
         subtext = scheme.onSurfaceVariant,
         primary = scheme.primary,
         onPrimary = scheme.onPrimary,
-        primaryContainer = scheme.primaryContainer,
+        primaryContainer = scheme.primaryContainer.copy(alpha = if (alpha > 0.05f) alpha else 0f),
         onPrimaryContainer = scheme.onPrimaryContainer,
         tertiary = scheme.tertiary,
-        tertiaryContainer = scheme.tertiaryContainer,
+        tertiaryContainer = scheme.tertiaryContainer.copy(alpha = if (alpha > 0.05f) alpha else 0f),
         onTertiaryContainer = scheme.onTertiaryContainer,
         success = if (dark) Color(0xFF8BD5AC) else Color(0xFF2C6B4B),
         error = scheme.error,
         outline = if (amoled && dark) Color(0xFF303631) else scheme.outlineVariant,
-        isDark = dark
+        isDark = dark,
+        opacity = alpha
     )
 }
 
-internal val WidgetFont: FontFamily = FontFamily("sans-serif-rounded")
+internal val WidgetFont: FontFamily = FontFamily("sans-serif")
 
 internal fun widgetTextStyle(
     color: Color,
@@ -221,9 +254,9 @@ internal fun GritWidgetRoot(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(colors.background)
-            .cornerRadius(if (dense) 22.dp else 26.dp)
+            .cornerRadius(if (dense) 20.dp else 26.dp)
             .padding(
-                horizontal = if (dense) 12.dp else 15.dp,
+                horizontal = if (dense) 12.dp else 16.dp,
                 vertical = if (dense) 10.dp else 14.dp
             ),
         verticalAlignment = Alignment.Top,
@@ -239,16 +272,21 @@ internal fun WidgetHeader(
     subtitle: String,
     colors: WidgetColors,
     trailing: String? = null,
-    dense: Boolean = false
+    dense: Boolean = false,
+    action: Action? = null
 ) {
     Row(
-        modifier = GlanceModifier.fillMaxWidth(),
+        modifier = if (action != null) {
+            GlanceModifier.fillMaxWidth().clickable(action)
+        } else {
+            GlanceModifier.fillMaxWidth()
+        },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = GlanceModifier
                 .size(if (dense) 28.dp else 34.dp)
-                .cornerRadius(if (dense) 10.dp else 12.dp)
+                .cornerRadius(if (dense) 9.dp else 12.dp)
                 .background(colors.primaryContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -267,18 +305,26 @@ internal fun WidgetHeader(
                     text = subtitle,
                     color = colors.subtext,
                     size = if (dense) 9.sp else 10.5.sp,
-                    maxLines = 2
+                    maxLines = 1
                 )
             }
         }
         if (!trailing.isNullOrBlank()) {
-            WidgetText(
-                text = trailing,
-                color = colors.primary,
-                size = if (dense) 9.5.sp else 11.sp,
-                weight = FontWeight.Bold,
-                align = TextAlign.End
-            )
+            Row(
+                modifier = GlanceModifier
+                    .cornerRadius(12.dp)
+                    .background(colors.surfaceHigh)
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WidgetText(
+                    text = trailing,
+                    color = colors.primary,
+                    size = if (dense) 9.sp else 10.sp,
+                    weight = FontWeight.Bold,
+                    align = TextAlign.End
+                )
+            }
         }
     }
 }
@@ -287,11 +333,12 @@ internal fun WidgetHeader(
 internal fun WidgetProgress(
     progress: Float,
     colors: WidgetColors,
-    modifier: GlanceModifier = GlanceModifier
+    modifier: GlanceModifier = GlanceModifier,
+    height: Dp = 6.dp
 ) {
     LinearProgressIndicator(
         progress = progress.coerceIn(0f, 1f),
-        modifier = modifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
+        modifier = modifier.fillMaxWidth().height(height).cornerRadius(height / 2),
         color = ColorProvider(colors.primary),
         backgroundColor = ColorProvider(colors.surfaceHigh)
     )
@@ -314,7 +361,7 @@ internal fun WidgetCheck(
             WidgetIcon(
                 icon = com.gritnative.app.R.drawable.ic_widget_check,
                 tint = colors.onPrimary,
-                size = 15.dp
+                size = size * 0.62f
             )
         }
     }
@@ -326,7 +373,7 @@ internal fun WidgetDivider(colors: WidgetColors) {
         GlanceModifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(colors.outline.copy(alpha = 0.45f))
+            .background(colors.outline.copy(alpha = colors.opacity * 0.5f))
     )
 }
 
@@ -335,12 +382,13 @@ internal fun WidgetTextAction(
     label: String,
     @DrawableRes icon: Int,
     colors: WidgetColors,
-    action: Action
+    action: Action,
+    height: Dp = 32.dp
 ) {
     Row(
         modifier = GlanceModifier
-            .height(32.dp)
-            .cornerRadius(16.dp)
+            .height(height)
+            .cornerRadius(height / 2)
             .background(colors.surfaceHigh)
             .clickable(action)
             .padding(horizontal = 10.dp),
@@ -412,66 +460,13 @@ internal fun WidgetStat(
 ) {
     Column(
         modifier = modifier
-            .cornerRadius(15.dp)
+            .cornerRadius(14.dp)
             .background(colors.surface)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 9.dp, vertical = 7.dp),
         verticalAlignment = Alignment.Top
     ) {
-        WidgetText(label, colors.subtext, 9.5.sp)
+        WidgetText(label, colors.subtext, 9.sp)
         Spacer(GlanceModifier.height(2.dp))
         WidgetText(value, colors.text, valueSize, FontWeight.Bold)
-    }
-}
-
-@Composable
-internal fun WidgetBarChart(
-    values: List<Float>,
-    labels: List<String>,
-    todayIndex: Int,
-    colors: WidgetColors,
-    modifier: GlanceModifier = GlanceModifier,
-    chartHeight: Dp = 62.dp
-) {
-    val max = values.maxOrNull()?.coerceAtLeast(1f) ?: 1f
-    val maxBar = (chartHeight.value - 25f).coerceAtLeast(8f)
-    Row(
-        modifier = modifier.fillMaxWidth().height(chartHeight),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        values.forEachIndexed { index, value ->
-            val active = index == todayIndex
-            val ratio = (value / max).coerceIn(0f, 1f)
-            Column(
-                modifier = GlanceModifier
-                    .defaultWeight()
-                    .height(chartHeight),
-                verticalAlignment = Alignment.Bottom,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = GlanceModifier
-                        .width(11.dp)
-                        .height((5f + ratio * maxBar).dp)
-                        .cornerRadius(4.dp)
-                        .background(
-                            when {
-                                active -> colors.primary
-                                value > 0f -> colors.primaryContainer
-                                else -> colors.surfaceHigh
-                            }
-                        )
-                ) { }
-                Spacer(GlanceModifier.height(4.dp))
-                WidgetText(
-                    text = labels.getOrElse(index) { "" },
-                    color = if (active) colors.primary else colors.subtext,
-                    size = 9.sp,
-                    weight = if (active) FontWeight.Bold else FontWeight.Normal
-                )
-            }
-            if (index != values.lastIndex) {
-                Spacer(GlanceModifier.width(2.dp))
-            }
-        }
     }
 }
