@@ -2,8 +2,8 @@
 // post-render pass applies the selected language, so no component has to carry
 // two copies of every sentence.
 
-import { AR } from "./i18n-ar.js?v=1.9.5";
-import { S, saveSettings, emit } from "./state.js?v=1.9.5";
+import { AR } from "./i18n-ar.js?v=2.0.0";
+import { S, saveSettings, emit } from "./state.js?v=2.0.0";
 
 export const LANGUAGES = [
   { id: "en", label: "English" },
@@ -78,6 +78,10 @@ const PATTERNS = [
     m[1] === "morning" ? "صباح الخير، أنجزت كل شيء." : "مساء الخير، أنجزت كل شيء."],
   [/^(\d+)m break time$/, (m) => `${m[1]} د استراحة`],
   [/^(\d+) of (\d+) habits$/, (m) => `${m[1]} من ${m[2]} عادات`],
+  [
+    /^(Week done · )?(\d+) of (\d+) days this week$/,
+    (m) => `${m[1] ? "الأسبوع مكتمل · " : ""}${m[2]} من ${m[3]} أيام هذا الأسبوع`,
+  ],
 ];
 
 const EXTRA_AR = {
@@ -117,6 +121,18 @@ const EXTRA_AR = {
   "Still up?.": "ما زلت مستيقظًا؟",
   "Nothing scheduled. Add one small thing.": "لا شيء مجدول. أضف شيئًا صغيرًا.",
   "habits · tasks · focus": "عادات · مهام · تركيز",
+  "All time": "كل الوقت",
+  "Daily": "يوميًا",
+  "Heatmap": "الخريطة الحرارية",
+  "Hide heatmap": "إخفاء الخريطة الحرارية",
+  "Each habit has its own expandable twelve-week heatmap.":
+    "لكل عادة خريطتها الحرارية القابلة للفتح لاثني عشر أسبوعًا.",
+  "Your day, in six-hour chapters": "يومك في فصول من ست ساعات",
+  "Flip a tag on to share its focus time for today, this week, this month and all time.":
+    "فعّل وسمًا لمشاركة وقت تركيزه لليوم وهذا الأسبوع وهذا الشهر وكل الوقت.",
+  "Reset the current phase": "إعادة تعيين المرحلة الحالية",
+  "One thing at a time.": "خطوة واحدة في كل مرة.",
+  "Today": "اليوم",
 };
 
 function translateExact(text) {

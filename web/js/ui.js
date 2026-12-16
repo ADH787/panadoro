@@ -2,7 +2,6 @@
 // the same shape as the desktop app, so this file is mostly layout and events.
 
 import {
-  AUTH_SKIP_KEY,
   S,
   activeCategories,
   activeHabits,
@@ -38,7 +37,9 @@ import {
   focusStreak,
   habitById,
   habitDone,
+  habitDoneEffective,
   habitHeatmap,
+  habitIsWeekly,
   habitProgress,
   habitStats,
   habitValue,
@@ -88,10 +89,17 @@ import {
   updateHabit,
   updateTag,
   updateTask,
+  weekDoneDays,
+  weekStartOf,
   weekdayName,
   weekdayOf,
+  weeklyStreak,
   activeTag,
   activeTagId,
+  allTimeDays,
+  habitHeatmapWeeks,
+  isAuthSkipped,
+  setAuthSkipped,
   computeSecondsLeft,
   timerCycle,
   timerDurationSec,
@@ -99,7 +107,7 @@ import {
   timerProgress,
   timerRunning,
   timerSecondsLeft,
-} from "./state.js?v=1.9.5";
+} from "./state.js?v=2.0.0";
 
 import {
   clearAuthError,
@@ -110,12 +118,12 @@ import {
   signIn,
   signOut,
   syncNow,
-} from "./cloud.js?v=1.9.5";
-import { ICONS } from "./icons.js?v=1.9.5";
-import morphdom from "./vendor/morphdom.js?v=1.9.5";
-import { applyLanguage, currentLanguage, isRTL, setLanguage, translateDOM, translateText } from "./i18n.js?v=1.9.5";
+} from "./cloud.js?v=2.0.0";
+import { ICONS } from "./icons.js?v=2.0.0";
+import morphdom from "./vendor/morphdom.js?v=2.0.0";
+import { applyLanguage, currentLanguage, isRTL, setLanguage, translateDOM, translateText } from "./i18n.js?v=2.0.0";
 
-const WEB_VERSION = document.querySelector('meta[name="app-version"]')?.content || "1.9.1";
+const WEB_VERSION = document.querySelector('meta[name="app-version"]')?.content || "2.0.0";
 
 const TABS = [
   { id: "today", label: "Today", icon: "sun" },
@@ -552,13 +560,14 @@ function todayPage() {
   const scheduled = todayHabits();
   const filter = S.ui.selectedCategory;
   const base = filter === "all" ? scheduled : scheduled.filter((habit) => String(habit.categoryId) === filter);
-  const visible = S.settings.showCompleted ? base : base.filter((habit) => !habitDone(habit));
-  const done = visible.filter((habit) => habitDone(habit)).length;
+  const visible = S.settings.showCompleted ? base : base.filter((habit) => !habitDoneEffective(habit));
+  const done = visible.filter((habit) => habitDoneEffective(habit)).length;
   const total = visible.length;
   const progress = total ? done / total : 0;
   const allDone = total > 0 && done === total;
   const totalHabits = scheduled.length;
-  const doneHabits = scheduled.filter((habit) => habitDone(habit)).length;
+  const doneHabits = scheduled.filter((habit) => habitDoneEffective(habit)).length;
+  const hello = greeting();
   const subtitle = total === 0
     ? "Nothing scheduled. Add one small thing."
     : `${done} of ${total} habits · ${fmtMin(todayFocusMinutes())} focused today`;
@@ -567,7 +576,7 @@ function todayPage() {
       <section class="hero">
         <div class="hero-icon">${icon(allDone ? "trophy" : "sun")}</div>
         <div class="hero-copy">
-          <h2>${esc(greeting())}${allDone ? ", all done." : "."}</h2>
+          <h2>${esc(hello)}${allDone ? ", all done." : hello.endsWith("?") ? "" : "."}</h2>
           <p>${esc(subtitle)}</p>
         </div>
         <div class="hero-side">
@@ -641,10 +650,19 @@ function statTile(symbol, value, label, hint, role = "primary", flame = false) {
 
 function habitCard(habit, index) {
   const category = categoryById(habit.categoryId);
-  const done = habitDone(habit);
+  const weekly = habitIsWeekly(habit);
+  const weekQuota = Math.max(1, Number(habit.weeklyTimes ?? 0));
+  const weekDoneCount = weekly ? weekDoneDays(habit, weekStartOf()) : 0;
+  const done = weekly ? habitDoneEffective(habit) : habitDone(habit);
   const target = Math.max(1, Number(habit.target ?? 1));
   const value = habitValue(habit.id);
-  const streak = currentStreak(habit);
+  const streak = weekly ? weeklyStreak(habit) : currentStreak(habit);
+  const metaTail = weekly
+    ? `<span style="margin-left:auto">${done ? "Week done · " : ""}${weekDoneCount} of ${weekQuota} days this week</span>`
+    : target > 1 ? `<span style="margin-left:auto">${value} of ${target} ${esc(habit.unit)}</span>` : "";
+  const progressBar = weekly || target > 1
+    ? `<div class="habit-progress"><span style="width:${(weekly ? Math.min(1, weekDoneCount / weekQuota) : habitProgress(habit)) * 100}%"></span></div>`
+    : "";
   const week = thisWeekDays().map((key) => {
     const scheduled = scheduledOn(habit, key);
     const doneDay = habitDone(habit, key);
@@ -668,9 +686,9 @@ function habitCard(habit, index) {
         <div class="habit-meta">
           <span class="tag" style="color:${tagColor(category)}">${esc(category.name)}</span>
           ${habit.time ? `<span>· ${esc(habit.time)}</span>` : ""}
-          ${target > 1 ? `<span style="margin-left:auto">${value} of ${target} ${esc(habit.unit)}</span>` : ""}
+          ${metaTail}
         </div>
-        ${target > 1 ? `<div class="habit-progress"><span style="width:${habitProgress(habit) * 100}%"></span></div>` : ""}
+        ${progressBar}
         <div class="week">${week}</div>
       </div>
       <button class="check-btn ${done ? "done" : ""}" data-action="toggle-habit" data-id="${attr(habit.id)}"
@@ -776,7 +794,6 @@ function focusPage() {
     return `<div class="stack">${emptyHTML("focus", "No focus tags yet", "Create a tag with its own Pomodoro rhythm.")}<div class="row" style="justify-content:center"><button class="btn filled" data-action="new-tag">${icon("plus")} New tag</button></div></div>`;
   }
   const tag = activeTag();
-  const colors = tagStyle(tag);
   const running = timerRunning();
   const onBreak = timerPhase() !== "focus";
   const progress = timerProgress();
@@ -793,137 +810,172 @@ function focusPage() {
   const circumference = 2 * Math.PI * 45;
 
   return `
-    <div class="stack" ${tagStyle(tag)}>
-      <div class="row wrap">
-        <div class="chip-row" style="flex:1">
+    <div class="stack focus-page" ${tagStyle(tag)}>
+      <div class="tag-toolbar">
+        <div class="chip-row tag-filter">
           ${tags.map((item) => `
             <button class="chip ${item.id === tag?.id ? "active" : ""}" data-action="focus-tag" data-id="${attr(item.id)}" ${tagStyle(item)} ${running ? "disabled" : ""}>
-              ${icon(item.icon)} ${esc(item.name)} ${tagTodayMinutes(item.id) ? `<small>${fmtMin(tagTodayMinutes(item.id))}</small>` : ""}
+              ${icon(item.icon)} <span>${esc(item.name)}</span> ${tagTodayMinutes(item.id) ? `<small>${fmtMin(tagTodayMinutes(item.id))}</small>` : ""}
             </button>`).join("")}
         </div>
-        <button class="icon-btn" data-action="new-tag" title="New tag">${icon("plus")}</button>
-        <button class="icon-btn" data-action="edit-tag" data-id="${attr(tag.id)}" title="Edit tag">${icon("edit")}</button>
-        ${tags.length > 1 ? `<button class="icon-btn" data-action="delete-tag" data-id="${attr(tag.id)}" title="Delete tag">${icon("trash")}</button>` : ""}
+        <div class="tag-tools">
+          <button class="icon-btn" data-action="new-tag" title="New tag">${icon("plus")}</button>
+          <button class="icon-btn" data-action="edit-tag" data-id="${attr(tag.id)}" title="Edit tag">${icon("edit")}</button>
+          ${tags.length > 1 ? `<button class="icon-btn" data-action="delete-tag" data-id="${attr(tag.id)}" title="Delete tag">${icon("trash")}</button>` : ""}
+        </div>
       </div>
 
       <section class="focus-stage ${onBreak ? "break" : ""}" ${tagStyle(tag)}>
-        <div class="focus-copy">
+        <div class="focus-stage-top">
+          <div class="focus-tag-info">
+            <span class="focus-tag-shape" ${shapeStyle(tag.shape)}>${icon(tag.icon)}</span>
+            <div>
+              <strong class="focus-tag-name">${esc(tag.name)}</strong>
+              <span class="focus-tag-meta">${tag.focusMinutes}m focus · ${tag.breakMinutes}m break · ${cycles} cycles</span>
+            </div>
+          </div>
           <span class="phase">${icon(onBreak ? "coffee" : "brain")} ${phaseLabel}</span>
-          <h2 data-live-time>${fmtClock(timerSecondsLeft())}</h2>
-          <div class="tag-line">${esc(tag.name)} · ${tag.focusMinutes}m focus · ${cycles} cycles</div>
-          <div class="cycle-dots">${Array.from({ length: cycles }, (_, index) => `<span class="cycle-dot ${index < cycle ? "on" : ""}"></span>`).join("")}</div>
-          <div class="timer-actions">
-            <button class="btn filled" data-action="timer-toggle">${icon(running ? "pause" : "play")} ${running ? "Pause" : timerSecondsLeft() <= 0 ? "Again" : "Start"}</button>
-            <button class="btn tonal" data-action="timer-reset" title="Reset this phase">${icon("reset")} Reset</button>
-            <button class="btn ghost" data-action="timer-skip" title="Skip to the next phase">${icon("skip")} Skip</button>
+        </div>
+
+        <div class="focus-timer">
+          <div class="timer-ring" ${tagStyle(tag)}>
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle class="track" cx="50" cy="50" r="45"></circle>
+              <circle class="value" data-live-ring cx="50" cy="50" r="45"
+                stroke-dasharray="${circumference}" stroke-dashoffset="${circumference * (1 - progress)}"></circle>
+            </svg>
+            <div class="center"><strong data-live-time>${fmtClock(timerSecondsLeft())}</strong><span>${phaseLabel}</span></div>
+          </div>
+          <div class="cycle-dots" aria-label="Cycle ${cycle + 1} of ${cycles}">
+            ${Array.from({ length: cycles }, (_, index) => `<span class="cycle-dot ${index < cycle || (index === cycle && onBreak) ? "on" : ""} ${index === cycle ? "current" : ""}"></span>`).join("")}
           </div>
         </div>
-        <div class="timer-ring" ${tagStyle(tag)}>
-          <svg viewBox="0 0 100 100">
-            <circle class="track" cx="50" cy="50" r="45"></circle>
-            <circle class="value" data-live-ring cx="50" cy="50" r="45"
-              stroke-dasharray="${circumference}" stroke-dashoffset="${circumference * (1 - progress)}"></circle>
-          </svg>
-          <div class="center"><strong data-live-time>${fmtClock(timerSecondsLeft())}</strong><span>${phaseLabel}</span></div>
+
+        <div class="timer-actions">
+          <button class="timer-btn subtle" data-action="timer-reset" title="Reset the current phase">${icon("reset")} <span>Reset</span></button>
+          <button class="timer-btn primary" data-action="timer-toggle">${icon(running ? "pause" : "play")} <span>${running ? "Pause" : timerSecondsLeft() <= 0 ? "Again" : "Start"}</span></button>
+          <button class="timer-btn subtle" data-action="timer-skip" title="Skip to the next phase">${icon("skip")} <span>Skip</span></button>
         </div>
+
+        ${goal > 0 ? `
+          <div class="goal-bar stage-goal" ${tagStyle(tag)}>
+            ${icon("target")} <span>Today's goal</span>
+            <div class="track"><span style="width:${goalProgress * 100}%"></span></div>
+            <b>${fmtMin(tagTodayMinutes(tag.id))} / ${fmtMin(goal)}</b>
+          </div>` : ""}
       </section>
 
-      ${goal > 0 ? `
-        <div class="goal-bar" ${tagStyle(tag)}>
-          ${icon("target")} <span>Today's goal</span>
-          <div class="track"><span style="width:${goalProgress * 100}%"></span></div>
-          <b>${fmtMin(tagTodayMinutes(tag.id))} / ${fmtMin(goal)}</b>
-        </div>` : ""}
+      <div class="focus-grid">
+        <div class="stack">
+          <div class="panel">
+            <div class="panel-head"><div class="copy"><h3>Session note</h3><p>A line for the session you are in right now.</p></div></div>
+            <textarea class="note-field" id="focus-note" data-input="focus-note" placeholder="What are you working on?">${esc(S.data.timer?.note ?? "")}</textarea>
+          </div>
 
-      <div class="panel">
-        <div class="panel-head"><div class="copy"><h3>Session note</h3><p>A line for the session you are in right now.</p></div></div>
-        <textarea class="note-field" id="focus-note" data-input="focus-note" placeholder="What are you working on?">${esc(S.data.timer?.note ?? "")}</textarea>
+          <div class="panel" ${tagStyle(tag)}>
+            <div class="panel-head"><div class="copy"><h3>${esc(tag.name)} tasks</h3><p>Small steps that belong to this tag.</p></div></div>
+            ${tasks.length === 0 ? `<p class="muted" style="font-size: 12px">No tasks for this tag yet.</p>` : `
+              <div class="task-list">
+                ${tasks.map((task) => `
+                  <div class="task ${task.done ? "done" : ""}" style="padding:8px 10px">
+                    <div class="task-main">
+                      <button class="task-check" data-action="toggle-task" data-id="${attr(task.id)}">${task.done ? icon("check") : ""}</button>
+                      <div class="task-copy"><div class="task-title" style="font-size: 13px">${esc(task.title)}</div></div>
+                      <button class="icon-btn small" data-action="edit-task" data-id="${attr(task.id)}">${icon("edit")}</button>
+                    </div>
+                  </div>`).join("")}
+              </div>`}
+            <form class="tag-task-add" data-form="tag-task" data-id="${attr(tag.id)}">
+              <input name="title" placeholder="Add a task for ${esc(tag.name)}" autocomplete="off">
+              <button class="btn small tonal" type="submit">${icon("plus")}</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="panel">
+            <div class="panel-head"><div class="copy"><h3>This week, by tag</h3></div><span class="muted" style="font-size: 12px">${fmtMin(focusMinutesInRange(7))}</span></div>
+            ${weekStats.length === 0 ? `<p class="muted" style="font-size: 12px">Finish a focus session and its tag will appear here.</p>` : `
+              <div class="bar-list">
+                ${weekStats.map((stat) => `
+                  <div class="bar-list-row" ${tagStyle(stat.tag)}>
+                    <span>${esc(stat.name)}</span><b style="font-size: 11px;color:var(--accent)">${fmtMin(stat.seconds / 60)}</b>
+                    <div class="track"><span style="width:${(stat.seconds / weekMax) * 100}%"></span></div>
+                  </div>`).join("")}
+              </div>`}
+          </div>
+
+          <div class="panel">
+            <div class="panel-head"><div class="copy"><h3>Recent sessions</h3></div><span class="muted" style="font-size: 12px">${fmtMin(todayFocusMinutes())} today</span></div>
+            ${recent.length === 0 ? `<p class="muted" style="font-size: 12px">No sessions yet. The first one is the hardest.</p>` : `
+              <div>${recent.map((session) => {
+                const sessionTag = tagById(session.tagId);
+                return `<div class="session-row" ${tagStyle(sessionTag)}>
+                  <span class="dot"></span>
+                  <span>${esc(sessionTag?.name || "Focus")}</span>
+                  <span class="meta">${fmtMin(session.durationSec / 60)} · ${esc(relativeDay(dateKey(new Date(session.endedAt))))}</span>
+                </div>`;
+              }).join("")}</div>`}
+          </div>
+        </div>
       </div>
-
-      <div class="panel" ${tagStyle(tag)}>
-        <div class="panel-head"><div class="copy"><h3>${esc(tag.name)} tasks</h3><p>Small steps that belong to this tag.</p></div></div>
-        ${tasks.length === 0 ? `<p class="muted" style="font-size: 12px">No tasks for this tag yet.</p>` : `
-          <div class="task-list">
-            ${tasks.map((task) => `
-              <div class="task ${task.done ? "done" : ""}" style="padding:8px 10px">
-                <div class="task-main">
-                  <button class="task-check" data-action="toggle-task" data-id="${attr(task.id)}">${task.done ? icon("check") : ""}</button>
-                  <div class="task-copy"><div class="task-title" style="font-size: 13px">${esc(task.title)}</div></div>
-                  <button class="icon-btn small" data-action="edit-task" data-id="${attr(task.id)}">${icon("edit")}</button>
-                </div>
-              </div>`).join("")}
-          </div>`}
-        <form class="tag-task-add" data-form="tag-task" data-id="${attr(tag.id)}">
-          <input name="title" placeholder="Add a task for ${esc(tag.name)}" autocomplete="off">
-          <button class="btn small tonal" type="submit">${icon("plus")}</button>
-        </form>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><div class="copy"><h3>This week, by tag</h3></div><span class="muted" style="font-size: 12px">${fmtMin(focusMinutesInRange(7))}</span></div>
-        ${weekStats.length === 0 ? `<p class="muted" style="font-size: 12px">Finish a focus session and its tag will appear here.</p>` : `
-          <div class="bar-list">
-            ${weekStats.map((stat) => `
-              <div class="bar-list-row" ${tagStyle(stat.tag)}>
-                <span>${esc(stat.name)}</span><b style="font-size: 11px;color:var(--accent)">${fmtMin(stat.seconds / 60)}</b>
-                <div class="track"><span style="width:${(stat.seconds / weekMax) * 100}%"></span></div>
-              </div>`).join("")}
-          </div>`}
-      </div>
-
-      <div class="panel">
-        <div class="panel-head"><div class="copy"><h3>Recent sessions</h3></div><span class="muted" style="font-size: 12px">${fmtMin(todayFocusMinutes())} today</span></div>
-        ${recent.length === 0 ? `<p class="muted" style="font-size: 12px">No sessions yet. The first one is the hardest.</p>` : `
-          <div>${recent.map((session) => {
-            const tag = tagById(session.tagId);
-            return `<div class="session-row" ${tagStyle(tag)}>
-              <span class="dot"></span>
-              <span>${esc(tag?.name || "Focus")}</span>
-              <span class="meta">${fmtMin(session.durationSec / 60)} · ${esc(relativeDay(dateKey(new Date(session.endedAt))))}</span>
-            </div>`;
-          }).join("")}</div>`}
-      </div>
-
-      <div style="height:30px"></div>
     </div>`;
 }
 
 /* ── Stats ──────────────────────────────────────────────────────────── */
 
 function statsPage() {
-  const range = S.ui.statsRange;
-  const tags = tagStats(range);
-  const focusMinutes = focusMinutesInRange(range);
-  const sessionCount = sessionsInRange(range, "focus").length;
-  const average = Math.round(focusMinutes / range);
-  const best = bestFocusDay(range);
-  const breakInfo = breakRatio(range);
-  const dayParts = timeOfDayStats(range);
+  const requestedRange = Number(S.ui.statsRange ?? 7) || 7;
+  const rangeId = [1, 7, 30, -1].includes(requestedRange) ? requestedRange : 7;
+  const rangeDays = rangeId === -1 ? allTimeDays() : Math.max(1, rangeId);
+  const chartDays = Math.min(rangeDays, 90);
+  const tags = tagStats(rangeDays);
+  const focusMinutes = focusMinutesInRange(rangeDays);
+  const sessionCount = sessionsInRange(rangeDays, "focus").length;
+  const average = Math.round(focusMinutes / Math.max(1, rangeDays));
+  const best = bestFocusDay(rangeDays);
+  const breakInfo = breakRatio(rangeDays);
+  const dayParts = timeOfDayStats(rangeDays);
   const series = S.ui.statsMode === "breaks"
-    ? dailyFocusSeriesForChart(range)
-    : dailyTagFocusSeriesForChart(range);
+    ? dailyFocusSeries(chartDays)
+    : dailyTagFocusSeries(chartDays);
+  if (S.ui.statsMode === "breaks") {
+    // Breaks use the total per day rather than tag segments.
+    const focused = dailyFocusSeries(chartDays);
+    for (let i = 0; i < series.length; i += 1) {
+      series[i] = {
+        date: focused[i].date,
+        label: focused[i].label,
+        total: focused[i].breaks,
+        segments: focused[i].breaks > 0
+          ? [{ tagId: "__breaks", tag: null, seconds: focused[i].breaks }]
+          : [],
+      };
+    }
+  }
   const focusSlices = tags.filter((stat) => stat.seconds > 0).map((stat) => ({
     name: stat.name,
     value: stat.seconds,
     color: tagColor(stat.tag),
     tag: stat.tag,
   }));
-  const labelEvery = range <= 7 ? 1 : range <= 30 ? 3 : 14;
-  const chartDays = Math.min(range, 30);
-  const chartLabelEvery = chartDays <= 7 ? 1 : chartDays <= 14 ? 2 : 5;
+  const labelEvery = chartDays <= 7 ? 1 : chartDays <= 30 ? 3 : 14;
+  const tagChartDays = Math.min(chartDays, 30);
+  const tagLabelEvery = tagChartDays <= 7 ? 1 : tagChartDays <= 14 ? 2 : 5;
   const dayPartMax = Math.max(1, ...dayParts.map((part) => part.seconds));
+  const habitList = habitStats(rangeDays);
 
   return `
-    <div class="stack">
+    <div class="stack stats-page">
       <section class="hero">
         <div class="hero-icon">${icon("stats")}</div>
         <div class="hero-copy">
           <h2>${focusMinutes > 0 ? "You gave the time a shape." : "The first session is a blank page."}</h2>
-          <p>${fmtMin(focusMinutes)} focused across ${range} ${range === 1 ? "day" : "days"}</p>
+          <p>${fmtMin(focusMinutes)} focused across ${rangeDays} ${rangeDays === 1 ? "day" : "days"}</p>
         </div>
         <div class="hero-side">
-          <div class="segmented">
-            ${[7, 30, 90].map((days) => `<button class="${range === days ? "active" : ""}" data-action="stats-range" data-value="${days}">${days}d</button>`).join("")}
+          <div class="segmented stats-range">
+            ${[[1, "Daily"], [7, "Week"], [30, "Month"], [-1, "All time"]].map(([id, label]) => `<button class="${rangeId === id ? "active" : ""}" data-action="stats-range" data-value="${id}">${label}</button>`).join("")}
           </div>
         </div>
       </section>
@@ -947,20 +999,22 @@ function statsPage() {
         ${S.ui.statsMode === "tags" && tags.length ? `<div class="legend">${tags.map((stat) => `<span class="legend-item" style="--accent:${tagColor(stat.tag)}"><i></i>${esc(stat.name)}</span>`).join("")}</div>` : ""}
       </div>
 
-      <div class="panel">
-        <div class="panel-head"><div class="copy"><h3>Focus split</h3><p>Focused time divided between tags</p></div></div>
-        ${focusSlices.length === 0 ? `<p class="muted" style="font-size: 12px">No focus time in this range yet.</p>` : donutHTML(focusSlices, donutCenter(focusMinutes))}
-      </div>
+      <div class="stats-two">
+        <div class="panel">
+          <div class="panel-head"><div class="copy"><h3>Focus split</h3><p>Focused time divided between tags</p></div></div>
+          ${focusSlices.length === 0 ? `<p class="muted" style="font-size: 12px">No focus time in this range yet.</p>` : donutHTML(focusSlices, donutCenter(focusMinutes))}
+        </div>
 
-      <div class="panel">
-        <div class="panel-head"><div class="copy"><h3>When you focus</h3></div></div>
-        <div class="bar-list">
-          ${dayParts.map((part) => `
-            <div class="bar-list-row" style="--accent:var(--tertiary)">
-              <span>${part.label} <small class="muted">${part.range}</small></span>
-              <b style="font-size: 11px">${fmtMin(Math.round(part.seconds / 60))}</b>
-              <div class="track"><span style="width:${(part.seconds / dayPartMax) * 100}%"></span></div>
-            </div>`).join("")}
+        <div class="panel">
+          <div class="panel-head"><div class="copy"><h3>When you focus</h3><p>Your day, in six-hour chapters</p></div></div>
+          <div class="bar-list">
+            ${dayParts.map((part) => `
+              <div class="bar-list-row" style="--accent:var(--tertiary)">
+                <span>${part.label} <small class="muted">${part.range}</small></span>
+                <b style="font-size: 11px">${fmtMin(Math.round(part.seconds / 60))}</b>
+                <div class="track"><span style="width:${(part.seconds / dayPartMax) * 100}%"></span></div>
+              </div>`).join("")}
+          </div>
         </div>
       </div>
 
@@ -971,42 +1025,50 @@ function statsPage() {
       </div>
 
       <div class="panel">
-        <div class="panel-head"><div class="copy"><h3>Habit consistency</h3></div></div>
-        ${habitStats(range).length === 0 ? `<p class="muted" style="font-size: 12px">Add a habit to see its consistency here.</p>` : habitStats(range).map((stat) => `
-          <div class="habit-stat-row" ${tagStyle({ accent: "primary", color: "" })}>
-            <div class="habit-icon" style="width:30px;height:30px;border-radius:10px" ${shapeStyle("Cookie4Sided")}>${icon(stat.habit.icon)}</div>
-            <div class="name">${esc(stat.name)}</div>
-            <span class="muted" style="font-size: 10px">${stat.due ? `${stat.done}/${stat.due}` : "not scheduled"}</span>
-            <div class="track"><span style="width:${stat.rate * 100}%;background:${stat.rate >= 1 ? "var(--success)" : "var(--primary)"}"></span></div>
-            ${stat.streak > 0 ? `<span class="pill priority-1">${icon("flame")} ${stat.streak}</span>` : ""}
-          </div>`).join("")}
+        <div class="panel-head"><div class="copy"><h3>Habit consistency</h3><p>Each habit has its own expandable twelve-week heatmap.</p></div></div>
+        ${habitList.length === 0 ? `<p class="muted" style="font-size: 12px">Add a habit to see its consistency here.</p>` : habitList.map((stat) => {
+          const open = S.ui.expandedHabits?.has(String(stat.habit.id));
+          return `<div class="habit-stat-item">
+            <div class="habit-stat-row" ${tagStyle({ accent: "primary", color: "" })}>
+              <div class="habit-icon" style="width:32px;height:32px;border-radius:10px" ${shapeStyle("Cookie4Sided")}>${icon(stat.habit.icon)}</div>
+              <div class="name">${esc(stat.name)}</div>
+              <span class="muted habit-due">${stat.due ? `${stat.done}/${stat.due}` : "not scheduled"}</span>
+              <div class="track"><span style="width:${stat.rate * 100}%;background:${stat.rate >= 1 ? "var(--success)" : "var(--primary)"}"></span></div>
+              ${stat.streak > 0 ? `<span class="pill priority-1">${icon("flame")} ${stat.streak}</span>` : ""}
+              <button class="btn ghost small heat-toggle" data-action="toggle-habit-heatmap" data-id="${attr(stat.habit.id)}">${icon("calendar")} ${open ? "Hide heatmap" : "Heatmap"}</button>
+            </div>
+            ${open ? `<div class="habit-heatmap">${heatmapHTML(habitHeatmapWeeks(12, stat.habit.id), "var(--primary)")}</div>` : ""}
+          </div>`;
+        }).join("")}
       </div>
 
       <div class="section-title" style="margin-top:4px"><h2>Consistency by tag</h2></div>
-      ${activeTags().map((tag) => {
-        const stat = tags.find((item) => item.tagId === tag.id);
-        const seconds = stat?.seconds ?? 0;
-        const percentValue = tagPercent(tag.id, range);
-        const streak = tagStreak(tag.id);
-        const goalMinutes = Math.max(0, Number(tag.dailyGoalMinutes ?? 0));
-        const today = tagTodayMinutes(tag.id);
-        const progress = Math.max(0, tagGoalProgress(tag));
-        return `
-          <div class="tag-card" ${tagStyle(tag)}>
-            <div class="tag-card-head">
-              <div class="habit-icon" style="width:38px;height:38px;border-radius:12px" ${shapeStyle(tag.shape)}>${icon(tag.icon)}</div>
-              <div class="copy"><h4>${esc(tag.name)}</h4><p>${percent(percentValue)} of focus · ${fmtMin(seconds / 60)}</p></div>
-              ${streak > 0 ? `<span class="pill priority-1">${icon("flame")} ${streak} day${streak === 1 ? "" : "s"}</span>` : ""}
-            </div>
-            ${chartHTML(tagFocusSeries(tag.id, chartDays), chartLabelEvery, goalMinutes * 60)}
-            ${heatmapHTML(focusHeatmapWeeks(12, tag.id), tagColor(tag), true)}
-            <div class="mini-pills">
-              <span class="mini-pill">${icon("clock")} ${stat?.sessions ?? 0} sessions</span>
-              <span class="mini-pill">${icon("target")} ${goalMinutes > 0 ? `${fmtMin(today)} / ${fmtMin(goalMinutes)} today` : "No daily goal"}</span>
-            </div>
-            ${goalMinutes > 0 ? `<div class="habit-progress"><span style="width:${progress * 100}%"></span></div>` : ""}
-          </div>`;
-      }).join("")}
+      <div class="tag-grid">
+        ${activeTags().map((tag) => {
+          const stat = tags.find((item) => item.tagId === tag.id);
+          const seconds = stat?.seconds ?? 0;
+          const percentValue = tagPercent(tag.id, rangeDays);
+          const streak = tagStreak(tag.id);
+          const goalMinutes = Math.max(0, Number(tag.dailyGoalMinutes ?? 0));
+          const today = tagTodayMinutes(tag.id);
+          const progress = Math.max(0, tagGoalProgress(tag));
+          return `
+            <div class="tag-card" ${tagStyle(tag)}>
+              <div class="tag-card-head">
+                <div class="habit-icon" style="width:40px;height:40px;border-radius:12px" ${shapeStyle(tag.shape)}>${icon(tag.icon)}</div>
+                <div class="copy"><h4>${esc(tag.name)}</h4><p>${percent(percentValue)} of focus · ${fmtMin(seconds / 60)}</p></div>
+                ${streak > 0 ? `<span class="pill priority-1">${icon("flame")} ${streak} day${streak === 1 ? "" : "s"}</span>` : ""}
+              </div>
+              <div class="tag-chart">${chartHTML(tagFocusSeries(tag.id, tagChartDays), tagLabelEvery, goalMinutes * 60)}</div>
+              <div class="tag-heat">${heatmapHTML(focusHeatmapWeeks(12, tag.id), tagColor(tag), true)}</div>
+              <div class="mini-pills">
+                <span class="mini-pill">${icon("clock")} ${stat?.sessions ?? 0} sessions</span>
+                <span class="mini-pill">${icon("target")} ${goalMinutes > 0 ? `${fmtMin(today)} / ${fmtMin(goalMinutes)} today` : "No daily goal"}</span>
+              </div>
+              ${goalMinutes > 0 ? `<div class="habit-progress"><span style="width:${progress * 100}%"></span></div>` : ""}
+            </div>`;
+        }).join("")}
+      </div>
 
       <div style="height:30px"></div>
     </div>`;
@@ -1096,6 +1158,10 @@ function heatmapHTML(values, accent, labels = false) {
 
 /* ── Ranks ──────────────────────────────────────────────────────────── */
 
+function periodLabel(period) {
+  return period === "day" ? "today" : period === "month" ? "this month" : period === "all" ? "all time" : "this week";
+}
+
 function ranksPage() {
   const period = S.ui.rankPeriod;
   const entries = Array.isArray(S.board.entries) ? S.board.entries : [];
@@ -1128,7 +1194,7 @@ function ranksPage() {
         </div>
         <div class="hero-side">
           <div class="segmented">
-            ${[["day", "Today"], ["week", "Week"], ["month", "Month"]].map(([id, label]) => `<button class="${period === id ? "active" : ""}" data-action="rank-period" data-value="${id}">${label}</button>`).join("")}
+            ${[["day", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All time"]].map(([id, label]) => `<button class="${period === id ? "active" : ""}" data-action="rank-period" data-value="${id}">${label}</button>`).join("")}
           </div>
           <button class="icon-btn" data-action="refresh-board" title="Refresh the leaderboard" ${!S.auth.signedIn ? "disabled" : ""}>${icon(S.board.loading ? "sync" : "refresh")}</button>
         </div>
@@ -1161,7 +1227,7 @@ function ranksPage() {
 
       ${S.auth.signedIn ? `
         <div class="panel">
-          <div class="panel-head"><div class="copy"><h3>Public tags</h3><p>Flip a tag on to share its focus time for today, this week and this month.</p></div></div>
+          <div class="panel-head"><div class="copy"><h3>Public tags</h3><p>Flip a tag on to share its focus time for today, this week, this month and all time.</p></div></div>
           <div class="public-list">
             ${activeTags().map((tag) => {
               const on = S.settings.publicTagIds.includes(String(tag.id));
@@ -1205,7 +1271,7 @@ function podiumCard(entry, period) {
     <div class="podium-avatar" ${shapeStyle(topTag?.shape || "Cookie12Sided")}>${initials(entry.displayName)}</div>
     <div class="podium-name">${esc(entry.displayName)}</div>
     <div class="podium-seconds">${fmtSeconds(entry.seconds)}</div>
-    <div class="podium-label">${period === "day" ? "today" : period === "month" ? "this month" : "this week"}</div>
+    <div class="podium-label">${periodLabel(period)}</div>
     ${you ? `<div class="podium-label" style="color:var(--primary);font-weight:800">YOU</div>` : ""}
   </div>`;
 }
@@ -1220,7 +1286,7 @@ function rankRow(entry, index, max, period) {
     <div class="rank-copy">
       <div class="rank-name">${esc(entry.displayName)} ${you ? `<span class="you-badge">YOU</span>` : ""}</div>
       <div class="rank-track"><span style="width:${Math.max(2, (entry.seconds / max) * 100)}%"></span></div>
-      <div class="rank-meta">${Array.from(entry.tags ?? []).length} public tag${Array.from(entry.tags ?? []).length === 1 ? "" : "s"} · ${period === "day" ? "today" : period === "month" ? "this month" : "this week"}</div>
+      <div class="rank-meta">${Array.from(entry.tags ?? []).length} public tag${Array.from(entry.tags ?? []).length === 1 ? "" : "s"} · ${periodLabel(period)}</div>
     </div>
     <div class="rank-seconds">${fmtSeconds(entry.seconds)}</div>
   </div>`;
@@ -1232,7 +1298,7 @@ function settingsPage() {
   const signed = S.auth.signedIn;
   const resetArmed = S.ui.resetArmed === true;
   return `
-    <div class="stack">
+    <div class="stack settings-stack">
       ${authSettingsCard(signed)}
       <div class="panel">
         <div class="panel-head"><div class="copy"><h3>Week</h3><p>Used by streaks and the weekly view</p></div></div>
@@ -1441,7 +1507,9 @@ export function editHabit(id = "") {
   const initial = habit || {
     name: "", icon: "check_circle", categoryId: activeCategories()[0]?.id ?? "",
     days: [0, 1, 2, 3, 4, 5, 6], time: "", target: 1, unit: "times", note: "",
+    weeklyTimes: 0,
   };
+  const weekly = Number(initial.weeklyTimes ?? 0) > 0;
   showModal({
     title: habit ? "Edit habit" : "New habit",
     subtitle: "Small enough to keep, clear enough to finish.",
@@ -1453,8 +1521,21 @@ export function editHabit(id = "") {
         <div class="field"><label>Category</label>${categoryOptions(initial.categoryId)}</div>
         <div class="field"><label>Time</label><input name="time" type="time" value="${attr(initial.time)}"></div>
       </div>
-      ${dayPickerHTML(initial.days)}
-      <div class="field-row">
+      <div class="field"><label>Schedule</label>
+        <div class="segmented">
+          <button type="button" class="${weekly ? "" : "active"}" data-action="habit-schedule" data-value="days">Certain days</button>
+          <button type="button" class="${weekly ? "active" : ""}" data-action="habit-schedule" data-value="weekly">Times a week</button>
+        </div>
+      </div>
+      <div id="f-schedule-days" ${weekly ? "hidden" : ""}>
+        ${dayPickerHTML(initial.days)}
+      </div>
+      <div id="f-schedule-weekly" class="field" ${weekly ? "" : "hidden"}>
+        <label>Days a week</label>
+        <input name="weeklyTimes" type="number" min="1" max="7" value="${Math.max(1, Math.min(7, Number(initial.weeklyTimes || 3)))}">
+        <div class="hint">Any days you like — the flame holds until a whole week ends short. A day is done with one tick.</div>
+      </div>
+      <div id="f-schedule-target" class="field-row" ${weekly ? "hidden" : ""}>
         <div class="field"><label>Target</label><input name="target" type="number" min="1" max="99" value="${Number(initial.target ?? 1)}"></div>
         <div class="field"><label>Unit</label><input name="unit" value="${attr(initial.unit)}" placeholder="times"></div>
       </div>
@@ -1464,8 +1545,17 @@ export function editHabit(id = "") {
     onSubmit(form) {
       const data = formValues(form);
       data.icon = $("#f-icon", form).value || "check_circle";
-      data.days = $("#f-days", form).value.split(",").filter(Boolean).map(Number);
+      data.days = $("#f-days", form) ? $("#f-days", form).value.split(",").filter(Boolean).map(Number) : [];
       data.target = Math.max(1, Number(data.target || 1));
+      const weeklyField = $("#f-schedule-weekly", form);
+      if (weeklyField && !weeklyField.hidden) {
+        data.weeklyTimes = Math.max(1, Math.min(7, Number(data.weeklyTimes || 3)));
+        // The weekly quota is the goal: a day is done with one tick.
+        data.target = 1;
+        data.unit = "times";
+      } else {
+        data.weeklyTimes = 0;
+      }
       if (habit) {
         updateHabit(habit.id, data);
         toast("Habit updated");
@@ -1644,7 +1734,7 @@ export function applyTheme() {
   const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.documentElement.dataset.profile = S.settings.colorProfile || "forest";
-  const color = dark ? "#0b100c" : "#f2efe7";
+  const color = dark ? "#0f1210" : "#f4f5f2";
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", color);
 }
@@ -1811,6 +1901,20 @@ export function bindEvents() {
         setHabitEntry(id, date, next);
         break;
       }
+      case "habit-schedule": {
+        const isWeekly = target.dataset.value === "weekly";
+        const daysBlock = $("#f-schedule-days");
+        const weeklyBlock = $("#f-schedule-weekly");
+        const targetBlock = $("#f-schedule-target");
+        if (daysBlock) daysBlock.hidden = isWeekly;
+        if (weeklyBlock) weeklyBlock.hidden = !isWeekly;
+        // A weekly habit has no daily target: the week's quota is the goal.
+        if (targetBlock) targetBlock.hidden = isWeekly;
+        target.parentElement.querySelectorAll("button").forEach((button) => {
+          button.classList.toggle("active", button === target);
+        });
+        break;
+      }
       case "edit-habit": editHabit(id); break;
       case "new-habit": editHabit(""); break;
       case "select-category":
@@ -1827,6 +1931,14 @@ export function bindEvents() {
         S.ui.taskFilter = target.dataset.filter || "open";
         emit("tab");
         break;
+      case "toggle-habit-heatmap": {
+        const key = String(id);
+        if (!S.ui.expandedHabits) S.ui.expandedHabits = new Set();
+        if (S.ui.expandedHabits.has(key)) S.ui.expandedHabits.delete(key);
+        else S.ui.expandedHabits.add(key);
+        emit("ui");
+        break;
+      }
       case "toggle-task": toggleTask(id); break;
       case "expand-task": {
         const key = String(id);
@@ -1883,7 +1995,7 @@ export function bindEvents() {
         emit("auth");
         break;
       case "skip-auth":
-        try { sessionStorage.setItem(AUTH_SKIP_KEY, "1"); } catch (_) {}
+        setAuthSkipped(true);
         S.ui.authGate = false;
         emit("auth");
         break;
@@ -1894,8 +2006,8 @@ export function bindEvents() {
         break;
       case "sign-out":
         signOut();
+        setAuthSkipped(false);
         S.ui.authGate = true;
-        try { sessionStorage.removeItem(AUTH_SKIP_KEY); } catch (_) {}
         emit("auth");
         break;
       case "toggle-show-completed":
@@ -2029,9 +2141,9 @@ export function bindEvents() {
         if (creating && String(S.ui.authName || "").trim()) {
           setDisplayName(String(S.ui.authName).trim());
         }
+        setAuthSkipped(false);
         S.ui.authGate = false;
         S.ui.authPassword = "";
-        try { sessionStorage.setItem(AUTH_SKIP_KEY, "1"); } catch (_) {}
         toast(creating ? "Account created" : "Signed in");
         emit("auth");
       }
@@ -2047,6 +2159,7 @@ export function bindEvents() {
         if (intent === "create" && String(S.ui.authName || "").trim()) {
           setDisplayName(String(S.ui.authName).trim());
         }
+        setAuthSkipped(false);
         S.ui.authPassword = "";
         toast(intent === "create" ? "Account created" : "Signed in");
         emit("auth");

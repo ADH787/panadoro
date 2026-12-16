@@ -1,5 +1,10 @@
 // Arabic strings adapted from the ii shell translation catalogue.
 export const AR = {
+  "Schedule": "الجدولة",
+  "Certain days": "أيام محددة",
+  "Times a week": "مرات في الأسبوع",
+  "Days a week": "أيام في الأسبوع",
+  "Any days you like — the flame holds until a whole week ends short.": "بأي أيام تشاء — تبقى الشعلة مشتعلة حتى ينتهي أسبوع كامل دون تحقيق العدد.",
   "A clear day": "يوم صافٍ",
   "A display name for the ranks. Your email is never published.": "اسم يظهر في الترتيب. بريدك لا يُنشر أبدًا.",
   "Colour profile": "نمط الألوان",

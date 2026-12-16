@@ -1,17 +1,17 @@
 // Boot the web app.
 
 import {
-  AUTH_SKIP_KEY,
   S,
   emit,
+  isAuthSkipped,
   reconcileTimer,
   saveNow,
   subscribe,
   tickTimer,
   todayKey,
-} from "./state.js?v=1.9.5";
-import { initCloud, refreshLeaderboard } from "./cloud.js?v=1.9.5";
-import { applyTheme, bindEvents, render } from "./ui.js?v=1.9.5";
+} from "./state.js?v=2.0.0";
+import { initCloud, refreshLeaderboard } from "./cloud.js?v=2.0.0";
+import { applyTheme, bindEvents, render } from "./ui.js?v=2.0.0";
 
 const params = new URLSearchParams(location.search);
 if (params.get("static") === "1") document.documentElement.dataset.static = "true";
@@ -25,7 +25,7 @@ if (["today", "tasks", "focus", "stats", "ranks"].includes(params.get("tab") || 
 if (["system", "light", "dark"].includes(params.get("theme") || "")) {
   S.settings.theme = params.get("theme");
 }
-S.ui.authGate = !S.auth.signedIn && sessionStorage.getItem(AUTH_SKIP_KEY) !== "1";
+S.ui.authGate = !S.auth.signedIn && !isAuthSkipped();
 reconcileTimer();
 bindEvents();
 subscribe((reason) => render(reason));

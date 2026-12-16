@@ -52,7 +52,7 @@ function loadDeviceId() {
 export const deviceId = loadDeviceId();
 
 const defaultSettings = {
-  weekStartMonday: true,
+  weekStartMonday: false,
   showCompleted: true,
   autoSync: true,
   theme: "system",
@@ -114,6 +114,7 @@ export const S = {
     rankPeriod: "week",
     rankTag: "",
     expandedTasks: new Set(),
+    expandedHabits: new Set(),
     selectedTagId: "",
     modalOpen: false,
   },
@@ -147,6 +148,23 @@ export function saveSettings() {
 
 export function persistSettings() {
   writeJson(SETTINGS_KEY, S.settings);
+}
+
+/** Remember "Continue without an account" across cold starts, like Android. */
+export function isAuthSkipped() {
+  try {
+    if (localStorage.getItem(AUTH_SKIP_KEY) === "1") return true;
+    if (sessionStorage.getItem(AUTH_SKIP_KEY) === "1") return true;
+  } catch (_) {}
+  return false;
+}
+
+export function setAuthSkipped(skipped) {
+  try {
+    if (skipped) localStorage.setItem(AUTH_SKIP_KEY, "1");
+    else localStorage.removeItem(AUTH_SKIP_KEY);
+    sessionStorage.removeItem(AUTH_SKIP_KEY);
+  } catch (_) {}
 }
 
 export function setSetting(name, value) {
@@ -339,11 +357,58 @@ function defaultGoalForTagId(id) {
   }
 }
 
+function normalizeHabit(item) {
+  const habit = { ...item };
+  habit.name = String(habit.name ?? "").trim() || "New habit";
+  habit.icon = String(habit.icon ?? "").trim() || "check_circle";
+  const days = Array.isArray(habit.days) ? habit.days.map(Number) : [0, 1, 2, 3, 4, 5, 6];
+  const cleanDays = Array.from(new Set(days.filter((day) => Number.isInteger(day) && day >= 0 && day <= 6)));
+  habit.days = cleanDays.length ? cleanDays.sort((a, b) => a - b) : [0, 1, 2, 3, 4, 5, 6];
+  habit.time = String(habit.time ?? "");
+  habit.target = Math.max(1, Number(habit.target ?? 1) || 1);
+  habit.unit = String(habit.unit ?? "").trim() || "times";
+  habit.note = String(habit.note ?? "");
+  habit.weeklyTimes = Math.max(0, Math.min(7, Number(habit.weeklyTimes ?? 0) || 0));
+  return habit;
+}
+
+function normalizeTaskItem(item) {
+  const task = { ...item };
+  task.title = String(task.title ?? "").trim() || "New task";
+  task.priority = Math.max(0, Math.min(2, Number(task.priority ?? 0) || 0));
+  const seen = new Set();
+  task.subtasks = Array.from(task.subtasks ?? [])
+    .filter((sub) => sub && String(sub.title ?? "").trim().length > 0)
+    .map((sub) => ({
+      id: String(sub.id ?? newId("sub")),
+      title: String(sub.title ?? "").trim(),
+      done: sub.done === true,
+      updatedAt: Number(sub.updatedAt ?? Date.now()),
+    }))
+    .filter((sub) => {
+      if (seen.has(sub.id)) return false;
+      seen.add(sub.id);
+      return true;
+    });
+  return task;
+}
+
 function normalizeTag(item) {
   const tag = { ...item };
   if (!Object.prototype.hasOwnProperty.call(tag, "dailyGoalMinutes"))
     tag.dailyGoalMinutes = defaultGoalForTagId(tag.id);
+  tag.name = String(tag.name ?? "").trim() || "New tag";
+  tag.accent = String(tag.accent ?? "").trim() || "primary";
+  tag.color = String(tag.color ?? "");
+  tag.shape = String(tag.shape ?? "").trim() || "Cookie7Sided";
+  tag.icon = String(tag.icon ?? "").trim() || "local_fire_department";
+  tag.focusMinutes = Math.max(1, Math.min(1440, Number(tag.focusMinutes ?? 25) || 25));
+  tag.breakMinutes = Math.max(1, Math.min(1440, Number(tag.breakMinutes ?? 5) || 5));
+  tag.longBreakMinutes = Math.max(1, Math.min(1440, Number(tag.longBreakMinutes ?? 15) || 15));
+  tag.cycles = Math.max(1, Math.min(99, Number(tag.cycles ?? 4) || 4));
   tag.dailyGoalMinutes = Math.max(0, Math.min(720, Number(tag.dailyGoalMinutes ?? 0)));
+  tag.autoStartBreak = tag.autoStartBreak !== false;
+  tag.autoStartFocus = tag.autoStartFocus === true;
   return tag;
 }
 
@@ -408,9 +473,11 @@ export function normalizeStore(raw) {
   const data = raw && typeof raw === "object" ? raw : {};
   return {
     version: Number(data.version ?? VERSION) || VERSION,
-    habits: dedupeList(data.habits),
-    entries: dedupeList(data.entries),
-    tasks: dedupeList(data.tasks),
+    habits: dedupeList(data.habits).map(normalizeHabit),
+    entries: dedupeList(data.entries).filter(
+      (entry) => String(entry.habitId ?? "").length > 0 && String(entry.date ?? "").length > 0
+    ),
+    tasks: dedupeList(data.tasks).map(normalizeTaskItem),
     categories: Array.isArray(data.categories)
       ? dedupeList(data.categories)
       : defaultCategories(),
@@ -606,8 +673,103 @@ export function habitProgress(habit, date = todayKey()) {
 
 export function scheduledOn(habit, date = todayKey()) {
   if (!habit) return false;
+  // A weekly-quota habit is doable on any day it pleases.
+  if (Number(habit.weeklyTimes ?? 0) > 0) return true;
   const days = Array.isArray(habit.days) ? habit.days : [0, 1, 2, 3, 4, 5, 6];
   return days.map(Number).includes(weekdayOf(date));
+}
+
+export function habitIsWeekly(habit) {
+  return Number(habit?.weeklyTimes ?? 0) > 0;
+}
+
+/** The date key of the week [key] belongs to (defaults to today). */
+export function weekStartOf(key = todayKey()) {
+  const date = dateFromKey(key);
+  const offset = S.settings.weekStartMonday ? (date.getDay() + 6) % 7 : date.getDay();
+  return addDays(dateKey(date), -offset);
+}
+
+/** Days of one week (starting at [weekStart]) on which the habit was done. */
+export function weekDoneDays(habit, weekStart, untilKey = null) {
+  if (!habit) return 0;
+  let count = 0;
+  for (let i = 0; i < 7; i += 1) {
+    const key = addDays(weekStart, i);
+    if (untilKey && key > untilKey) break;
+    if (habitDone(habit, key)) count += 1;
+  }
+  return count;
+}
+
+/** Progress toward this week's quota, for the row and its strip. */
+export function weekHabitProgress(habit) {
+  if (!habit) return 0;
+  const quota = Math.max(1, Number(habit.weeklyTimes ?? 1));
+  return Math.max(0, Math.min(1, weekDoneDays(habit, weekStartOf()) / quota));
+}
+
+/** Done for today's purposes: a weekly habit counts once its week quota is met. */
+export function habitDoneEffective(habit, date = todayKey()) {
+  if (!habit) return false;
+  if (!habitIsWeekly(habit)) return habitDone(habit, date);
+  if (habitDone(habit, date)) return true;
+  return weekDoneDays(habit, weekStartOf()) >= Number(habit.weeklyTimes);
+}
+
+/**
+ * The weekly flame: it counts days, like the daily streak, but it never
+ * resets mid-week — every day done this week keeps it alive, and only the
+ * end of a week that missed its quota cuts it to zero.
+ */
+export function weeklyStreak(habit) {
+  if (!habit) return 0;
+  const quota = Math.max(1, Number(habit.weeklyTimes));
+  const currentStart = weekStartOf();
+  let streak = weekDoneDays(habit, currentStart, todayKey());
+  let cursor = addDays(currentStart, -7);
+  let guard = 0;
+  while (guard++ < 400) {
+    const days = weekDoneDays(habit, cursor);
+    if (days >= quota) {
+      streak += days;
+      cursor = addDays(cursor, -7);
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+/** The highest the weekly thread ever grew before a missed week reset it. */
+export function weeklyBestStreak(habit) {
+  if (!habit) return 0;
+  const quota = Math.max(1, Number(habit.weeklyTimes));
+  const currentStart = weekStartOf();
+  let earliest = currentStart;
+  for (const entry of activeEntries()) {
+    if (String(entry.habitId) === String(habit.id) && !entry.deleted && String(entry.date) < earliest) {
+      earliest = String(entry.date);
+    }
+  }
+  if (Number(habit.createdAt ?? 0) > 0) {
+    const created = dateKey(new Date(Number(habit.createdAt)));
+    if (created < earliest) earliest = created;
+  }
+  let cursor = weekStartOf(earliest);
+  let running = 0;
+  let best = 0;
+  let guard = 0;
+  while (cursor <= currentStart && guard++ < 1000) {
+    const days = cursor === currentStart
+      ? weekDoneDays(habit, cursor, todayKey())
+      : weekDoneDays(habit, cursor);
+    running += days;
+    best = Math.max(best, running);
+    if (cursor !== currentStart && days < quota) running = 0;
+    cursor = addDays(cursor, 7);
+  }
+  return Math.max(best, weeklyStreak(habit));
 }
 
 export function setHabitEntry(habitId, date, value, quiet = false) {
@@ -659,7 +821,7 @@ export function toggleHabitDone(habitId) {
 function maybeCelebrateHabits(habitId) {
   const due = todayHabits();
   if (due.length === 0) return;
-  const done = due.filter((habit) => habitDone(habit)).length;
+  const done = due.filter((habit) => habitDoneEffective(habit)).length;
   if (done >= due.length && S._celebratedDate !== todayKey()) {
     S._celebratedDate = todayKey();
     const habit = habitById(habitId);
@@ -678,10 +840,11 @@ export function createHabit(draft = {}) {
     target: Math.max(1, Number(draft.target ?? 1)),
     unit: String(draft.unit ?? "times"),
     note: String(draft.note ?? ""),
+    weeklyTimes: Math.max(0, Math.min(7, Number(draft.weeklyTimes ?? 0) || 0)),
     createdAt: Date.now(),
     deleted: false,
   });
-  S.data.habits = S.data.habits.concat([habit]);
+  S.data.habits = S.data.habits.concat([normalizeHabit(habit)]);
   changed();
   return habit.id;
 }
@@ -691,7 +854,7 @@ export function updateHabit(id, changes) {
   S.data.habits = S.data.habits.map((item) => {
     if (String(item.id) !== String(id)) return item;
     found = true;
-    return stamp({ ...item, ...(changes || {}) });
+    return stamp(normalizeHabit({ ...item, ...(changes || {}) }));
   });
   if (found) changed();
   return found;
@@ -1153,11 +1316,21 @@ export function resumeTimer() {
   changed("timer");
 }
 
+/**
+ * Restart the current phase on the clock without advancing the cycle: a focus
+ * session at cycle 2 stays the second focus session (same phase, same cycle,
+ * same note and tag), just back at full duration and paused.
+ */
 export function resetTimer() {
   if (!S.data.timer) return;
   const current = S.data.timer;
+  const phase = String(current.phase ?? "focus");
+  const cycle = Math.max(0, Number(current.cycle ?? 0));
   finalizeSession(current, false);
-  S.data.timer = makeTimer(current.tagId, current.phase, current.cycle, false);
+  const fresh = makeTimer(current.tagId, phase, cycle, false);
+  fresh.note = String(current.note ?? "");
+  fresh.taskId = String(current.taskId ?? "");
+  S.data.timer = fresh;
   changed("timer");
 }
 
@@ -1222,6 +1395,9 @@ function advanceAfter(current, completed) {
 function afterPhaseDone(value, session) {
   const tag = tagById(value.tagId) ?? activeTag();
   const phase = String(value.phase ?? "focus");
+  // Only the device that last drove the timer announces the finish; every
+  // other signed-in client records the phase quietly.
+  const mine = String(value?.device ?? "").length === 0 || String(value.device) === deviceId;
   if (phase === "focus") {
     const minutes = Math.round(Number(session?.durationSec ?? value.durationSec ?? 0) / 60);
     dispatchCelebration(
@@ -1230,8 +1406,8 @@ function afterPhaseDone(value, session) {
       `${minutes} ${minutes === 1 ? "minute" : "minutes"} banked. Time to breathe.`,
       "celebration"
     );
-    notify("Focus complete", `${tag?.name ?? "Focus"} · time for a break`);
-  } else {
+    if (mine) notify("Focus complete", `${tag?.name ?? "Focus"} · time for a break`);
+  } else if (mine) {
     notify("Break over", "Ready for another focus session?");
   }
   advanceAfter(value, true);
@@ -1314,7 +1490,11 @@ export function sessionsInRange(days, phase) {
   const startMs = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
   return activeSessions().filter((session) => {
     if (phase && String(session.phase) !== String(phase)) return false;
-    return Number(session.endedAt ?? 0) >= startMs;
+    if (Number(session.endedAt ?? 0) < startMs) return false;
+    // Skipped fragments do not count as sessions: a row has to have run to
+    // the end, or at least half of what it promised.
+    const planned = Math.max(1, Number(session.plannedSec ?? 1));
+    return session.completed === true || Number(session.durationSec ?? 0) >= Math.floor((planned + 1) / 2);
   });
 }
 
@@ -1346,6 +1526,14 @@ export const todayFocusSeconds = () => {
 };
 
 export const todayFocusMinutes = () => Math.round(todayFocusSeconds() / 60);
+
+export function todayFocusSessions() {
+  return activeSessions().filter(
+    (session) =>
+      String(session.phase) === "focus" &&
+      sessionDayParts(session).some((part) => part.key === todayKey())
+  ).length;
+}
 
 export function focusStreak() {
   const perDay = {};
@@ -1574,6 +1762,35 @@ export function bestFocusDay(days) {
   return best;
 }
 
+/**
+ * Everything recorded so far, as a day count: the span from the earliest
+ * session, entry, habit or task to today, used by the "All time" range.
+ */
+export function allTimeDays() {
+  let earliest = "";
+  const consider = (key) => {
+    const value = String(key ?? "");
+    if (value && (!earliest || value < earliest)) earliest = value;
+  };
+  for (const session of activeSessions()) {
+    if (Number(session.endedAt ?? 0) > 0) consider(dateKey(new Date(Number(session.endedAt))));
+  }
+  for (const entry of activeEntries()) consider(entry.date);
+  for (const habit of activeHabits()) {
+    if (Number(habit.createdAt ?? 0) > 0) consider(dateKey(new Date(Number(habit.createdAt))));
+  }
+  for (const task of activeTasks()) {
+    if (Number(task.createdAt ?? 0) > 0) consider(dateKey(new Date(Number(task.createdAt))));
+  }
+  if (!earliest) return 1;
+  const a = earliest.split("-").map(Number);
+  const b = todayKey().split("-").map(Number);
+  const diff = Math.round(
+    (Date.UTC(b[0], b[1] - 1, b[2]) - Date.UTC(a[0], a[1] - 1, a[2])) / 86400000
+  );
+  return Math.max(1, Math.min(3660, diff + 1));
+}
+
 export function recentSessions(limit = 8) {
   return activeSessions().slice(0, Math.max(1, Number(limit ?? 8)));
 }
@@ -1589,6 +1806,26 @@ export function habitStats(days) {
   const list = lastNDays(Math.max(1, Number(days ?? 30)));
   return activeHabits()
     .map((habit) => {
+      if (habitIsWeekly(habit)) {
+        // A weekly habit is judged by weeks: the quota is due once per week
+        // and any day done in the range pulls the rate up.
+        const quota = Math.max(1, Number(habit.weeklyTimes));
+        const weeks = new Set(list.map((key) => weekStartOf(key))).size;
+        let done = 0;
+        for (const key of list) {
+          if (habitDone(habit, key)) done += 1;
+        }
+        const due = weeks * quota;
+        return {
+          habit,
+          name: habit.name,
+          due,
+          done,
+          rate: due > 0 ? Math.min(1, done / due) : 0,
+          streak: weeklyStreak(habit),
+          best: weeklyBestStreak(habit),
+        };
+      }
       let due = 0;
       let done = 0;
       for (const key of list) {
@@ -1617,6 +1854,35 @@ export function habitHeatmap(habit, weeks = 16) {
   }));
 }
 
+/**
+ * Twelve weeks of week-aligned habit check-ins. Each cell counts how many
+ * active habits were completed that day (or 1/0 when habitId names one).
+ */
+export function habitHeatmapWeeks(weeks = 12, habitId = "") {
+  const count = Math.max(1, Number(weeks ?? 12));
+  const start = addDays(todayKey(), -weekStartOffset() - (count - 1) * 7);
+  const wanted = String(habitId ?? "");
+  const tracked = wanted
+    ? activeHabits().filter((habit) => String(habit.id) === wanted)
+    : activeHabits();
+  const targets = {};
+  for (const habit of tracked) targets[String(habit.id)] = Math.max(1, Number(habit.target ?? 1));
+  const done = new Set();
+  for (const entry of activeEntries()) {
+    const target = targets[String(entry.habitId)];
+    if (target === undefined) continue;
+    if (Number(entry.value ?? 0) >= target) done.add(`${entry.habitId}|${entry.date}`);
+  }
+  const out = [];
+  for (let i = 0; i < count * 7; i += 1) {
+    const key = addDays(start, i);
+    let value = 0;
+    for (const habit of tracked) if (done.has(`${habit.id}|${key}`)) value += 1;
+    out.push({ date: key, value, future: key > todayKey() });
+  }
+  return out;
+}
+
 /* ── Public leaderboard payload ──────────────────────────────────────── */
 
 export function publicLeaderboardTags() {
@@ -1629,6 +1895,7 @@ export function publicLeaderboardTags() {
       let day = 0;
       let week = 0;
       let month = 0;
+      let all = 0;
       for (const session of activeSessions()) {
         if (String(session.phase) !== "focus" || String(session.tagId ?? "") !== String(tag.id))
           continue;
@@ -1638,6 +1905,7 @@ export function publicLeaderboardTags() {
           if (part.key === todayKey()) day += part.seconds;
           if (weekDays.includes(part.key)) week += part.seconds;
           if (part.key >= monthStart && part.key <= todayKey()) month += part.seconds;
+          all += part.seconds;
         }
       }
       return {
@@ -1651,6 +1919,7 @@ export function publicLeaderboardTags() {
         day,
         week,
         month,
+        all,
       };
     });
 }
@@ -1685,7 +1954,8 @@ export function setTagPublic(tagId, isPublic) {
 
 export function setDisplayName(value) {
   const clean = String(value ?? "").trim().slice(0, 40);
-  if (clean === S.settings.displayName) return;
+  // Re-saving always re-stamps, even for the same name: this is how a stale
+  // board row gets won back after another client reverted it.
   S.settings.displayName = clean;
   S.settings.displayNameUpdatedAt = Date.now();
   S.data.leaderboard = leaderboardFromSettings();

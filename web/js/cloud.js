@@ -22,7 +22,7 @@ import {
   syncSignature,
   thisWeekDays,
   todayKey,
-} from "./state.js?v=1.9.5";
+} from "./state.js?v=2.0.0";
 
 const PROJECT = "habit-tracker-bd354";
 const API_KEY = "AIzaSyAc97ILytNHNXRbS_EapcllNLd1CcaoLPo";
@@ -451,6 +451,7 @@ function parseBoardTag(id, fields) {
     day: firestoreInt(fields, "day"),
     week: firestoreInt(fields, "week"),
     month: firestoreInt(fields, "month"),
+    all: firestoreInt(fields, "all"),
   };
 }
 
@@ -691,6 +692,7 @@ function boardTagValue(tag) {
         day: { integerValue: String(tag.day) },
         week: { integerValue: String(tag.week) },
         month: { integerValue: String(tag.month) },
+        all: { integerValue: String(tag.all ?? 0) },
       },
     },
   };
@@ -743,6 +745,7 @@ function mergeBoardTags(localTags, remote, dayKey, weekKey, monthKey) {
         : sameMonth
           ? Number(remoteTag?.month ?? 0)
           : 0,
+      all: Math.max(Number(local?.all ?? 0), Number(remoteTag?.all ?? 0)),
     });
   }
   return out;
