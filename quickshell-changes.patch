@@ -291,31 +291,29 @@
      readonly property real todayHabitsProgress: root.todayHabitsTotal > 0 ? root.todayHabitsDone / root.todayHabitsTotal : 0
  
      function categoryById(id) {
-@@ -1186,12 +1382,22 @@
+@@ -1186,12 +1382,20 @@
          root.syncSoon();
      }
  
 +    /**
-+     * Restart the phase on the clock without advancing the cycle: a focus
-+     * session at cycle 2 stays the second focus session (same phase, same
-+     * cycle, same note and tag), just back at full duration and paused.
++     * Reset the whole focus cycle: wherever the timer is (a focus session,
++     * short break, long break, or a later cycle), return to the first focus
++     * session (cycle 0) on the same tag, paused at full duration.
 +     */
      function resetTimer() {
          if (!root.timer)
              return;
          const current = root.timer;
-+        const phase = String(current.phase ?? "focus");
-+        const cycle = Math.max(0, Number(current.cycle ?? 0));
          root.finalizeSession(current, false);
 -        root.timer = root.makeTimer(current.tagId, current.phase, current.cycle, false);
-+        const fresh = root.makeTimer(current.tagId, phase, cycle, false);
++        const fresh = root.makeTimer(current.tagId, "focus", 0, false);
 +        fresh.note = String(current.note ?? "");
 +        fresh.taskId = String(current.taskId ?? "");
 +        root.timer = fresh;
          root.timerTick++;
          root.revision++;
          root.saveNow();
-@@ -1340,64 +1546,159 @@
+@@ -1340,64 +1544,159 @@
      }
  
      // ── Focus statistics ────────────────────────────────────────────────
@@ -497,7 +495,7 @@
              streak++;
              cursor = root.addDays(cursor, -1);
          }
-@@ -1405,9 +1706,21 @@
+@@ -1405,9 +1704,21 @@
      }
  
      function tagSecondsInRange(tagId, days) {
@@ -522,7 +520,7 @@
      }
  
      function tagTodayMinutes(tagId) {
-@@ -1422,9 +1735,13 @@
+@@ -1422,9 +1733,13 @@
      function tagStreak(tagId) {
          const dates = {};
          for (const session of root.activeSessions) {
@@ -538,7 +536,7 @@
          }
          let key = root.todayKey;
          if (!dates[key])
-@@ -1445,12 +1762,25 @@
+@@ -1445,12 +1760,25 @@
      }
  
      function tagStats(days) {
@@ -566,7 +564,7 @@
              totals[id].sessions++;
          }
          const allSeconds = Math.max(1, root.secondsInRange(days, "focus"));
-@@ -1478,13 +1808,18 @@
+@@ -1478,13 +1806,18 @@
          for (const key of keys)
              index[key] = { date: key, label: root.shortWeekday(key), focus: 0, breaks: 0 };
          for (const session of root.activeSessions) {
@@ -591,7 +589,7 @@
          }
          return keys.map(key => index[key]);
      }
-@@ -1504,20 +1839,22 @@
+@@ -1504,20 +1837,22 @@
                  segments: []
              };
          for (const session of root.activeSessions) {
@@ -625,7 +623,7 @@
          }
          for (const key of keys)
              index[key].segments.sort((a, b) => b.seconds - a.seconds);
-@@ -1543,16 +1880,15 @@
+@@ -1543,16 +1878,15 @@
      }
  
      function focusHeatmap(days) {
@@ -651,7 +649,7 @@
      }
  
      /**
-@@ -1565,19 +1901,19 @@
+@@ -1565,19 +1899,19 @@
          const offset = root.weekStartOffset();
          const start = root.addDays(root.todayKey, -offset - (count - 1) * 7);
          const wantedTag = String(tagId ?? "");
@@ -681,7 +679,7 @@
          }
          return out;
      }
-@@ -1589,10 +1925,39 @@
+@@ -1589,10 +1923,39 @@
              { id: "afternoon", label: Translation.tr("Afternoon"), range: "12–18", seconds: 0 },
              { id: "evening", label: Translation.tr("Evening"), range: "18–24", seconds: 0 }
          ];
@@ -725,7 +723,7 @@
          }
          return buckets;
      }
-@@ -1612,6 +1977,45 @@
+@@ -1612,6 +1975,45 @@
          return best;
      }
  
@@ -771,7 +769,7 @@
      function recentSessions(limit) {
          return root.activeSessions.slice(0, Math.max(1, Number(limit ?? 8)));
      }
-@@ -1629,6 +2033,27 @@
+@@ -1629,6 +2031,27 @@
      function habitStats(days) {
          const list = root.lastNDays(Math.max(1, Number(days ?? 30)));
          return root.activeHabits.map(habit => {
@@ -799,7 +797,7 @@
              let due = 0;
              let done = 0;
              for (const key of list) {
-@@ -1714,8 +2139,8 @@
+@@ -1714,8 +2137,8 @@
  
      function setDisplayName(value) {
          const clean = String(value ?? "").trim().slice(0, 40);
@@ -810,7 +808,7 @@
          Persistent.states.panadoro.displayName = clean;
          Persistent.states.panadoro.displayNameUpdatedAt = Date.now();
          root.leaderboardSoon();
-@@ -1785,17 +2210,22 @@
+@@ -1785,17 +2208,22 @@
                  let day = 0;
                  let week = 0;
                  let month = 0;
@@ -841,7 +839,7 @@
                  }
                  return {
                      id: String(tag.id),
-@@ -1807,7 +2237,8 @@
+@@ -1807,7 +2235,8 @@
                      updatedAt: Number(tag.updatedAt ?? 0),
                      day: day,
                      week: week,
@@ -851,7 +849,7 @@
                  };
              });
      }
-@@ -1836,7 +2267,8 @@
+@@ -1836,7 +2265,8 @@
                      updatedAt: { integerValue: String(Number(tag.updatedAt ?? 0)) },
                      day: { integerValue: String(Number(tag.day ?? 0)) },
                      week: { integerValue: String(Number(tag.week ?? 0)) },
@@ -861,7 +859,7 @@
                  }
              }
          };
-@@ -1853,7 +2285,8 @@
+@@ -1853,7 +2283,8 @@
              updatedAt: root.firestoreInt(fields, "updatedAt"),
              day: root.firestoreInt(fields, "day"),
              week: root.firestoreInt(fields, "week"),
@@ -871,7 +869,7 @@
          };
      }
  
-@@ -1927,7 +2360,8 @@
+@@ -1927,7 +2358,8 @@
                  month: local
                      ? (sameMonth ? Math.max(Number(local.month ?? 0), Number(remoteTag?.month ?? 0))
                          : Number(local.month ?? 0))

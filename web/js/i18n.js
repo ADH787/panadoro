@@ -131,6 +131,7 @@ const EXTRA_AR = {
   "Flip a tag on to share its focus time for today, this week, this month and all time.":
     "فعّل وسمًا لمشاركة وقت تركيزه لليوم وهذا الأسبوع وهذا الشهر وكل الوقت.",
   "Reset the current phase": "إعادة تعيين المرحلة الحالية",
+  "Reset to the first focus": "العودة إلى أول تركيز",
   "One thing at a time.": "خطوة واحدة في كل مرة.",
   "Today": "اليوم",
 };

@@ -852,7 +852,7 @@ function focusPage() {
         </div>
 
         <div class="timer-actions">
-          <button class="timer-btn subtle" data-action="timer-reset" title="Reset the current phase">${icon("reset")} <span>Reset</span></button>
+          <button class="timer-btn subtle" data-action="timer-reset" title="Reset to the first focus">${icon("reset")} <span>Reset</span></button>
           <button class="timer-btn primary" data-action="timer-toggle">${icon(running ? "pause" : "play")} <span>${running ? "Pause" : timerSecondsLeft() <= 0 ? "Again" : "Start"}</span></button>
           <button class="timer-btn subtle" data-action="timer-skip" title="Skip to the next phase">${icon("skip")} <span>Skip</span></button>
         </div>
