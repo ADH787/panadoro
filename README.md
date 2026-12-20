@@ -10,10 +10,8 @@ Panadoro is inspired by **[Grit](https://github.com/shub39/Grit)** and
 This repository holds the three clients that share the same Firebase backend:
 
 - **Android** (`android/`) — Kotlin/Jetpack Compose APK with a launch login,
-  permanent session, Ranks and a full motion pass. **2.2.0** brings the
-  DynaPuff display font, the smooth lazy Stats page with live card previews,
-  collapsible per-tag and per-habit graphs, rebuilt resizable widgets with a
-  transparency dial, and ringer-aware completion alarms.
+  permanent session, Ranks and a full motion pass. **2.2.3** adds a draggable
+  floating focus bubble over other apps and fixes day-by-day session totals.
 - **Quickshell** (`quickshell/`) — the desktop Panadoro app inside the ii shell.
 - **Web** (`web/`) — the same app in a browser, installed at
   **https://panadoro.web.app**. Flat responsive UI, English/Arabic (RTL),
@@ -21,6 +19,12 @@ This repository holds the three clients that share the same Firebase backend:
 
 A **self-hosted edition** of the Android app and its own server live in a
 separate repository: [ADH787/panadoro-selfhosted](https://github.com/ADH787/panadoro-selfhosted).
+
+## 2.2.3 highlights
+
+- **Floating timer bubble.** Settings → Alerts → Floating timer bubble keeps a draggable, edge-snapping chat-head timer over other apps, and a bubbles-icon button beside the moon button in the Focus card turns it on or off. It only shows after you leave Panadoro. Collapsed it shows just the countdown inside a wavy, themed progress ring; tapping opens a pill with play/pause and skip, double-tapping opens Panadoro, and dragging to the bottom-center X dismisses it. No outline or shadow; the ring flattens when paused.
+- **Session totals count correctly.** Finished sessions now anchor their recorded running time to the interval ending at completion instead of the old timer creation timestamp, so a timer that sat Ready or paused across days no longer dilutes today's total. Already-saved sessions are corrected on read, keeping Recent sessions, Today, Stats and Ranks in step.
+- Build version is 2.2.3 (versionCode 44).
 
 ## 2.2.2 highlights
 
@@ -126,7 +130,7 @@ JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleRelease
 ```
 
 The signed APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
-The current release is **[2.0.0](https://github.com/ADH787/panadoro/releases/latest)**.
+The current release is **[2.2.3](https://github.com/ADH787/panadoro/releases/latest)**.
 
 ## Quickshell
 
