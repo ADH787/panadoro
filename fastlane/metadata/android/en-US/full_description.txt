@@ -1,0 +1,41 @@
+Panadoro brings habits, tasks and a tagged focus timer together in one quiet place.
+
+<b>Habits</b>
+• Daily or weekly habits: pick certain days, or a number of times per week
+• One-tap check-offs, streaks, progress rings and a 12-week heatmap for every habit
+• Categories, notes, custom icons, colours and shapes
+
+<b>Tasks</b>
+• A clean to-do list with notes, due dates, priorities and subtasks
+• Completed tasks stay visible and glide to the end of the list
+
+<b>Focus timer</b>
+• Tagged Pomodoro-style focus sessions with configurable focus, short-break, long-break and cycle lengths
+• Collapsible tags, session notes, per-tag to-dos and a floating timer bubble that stays above other apps
+• Completion alarms follow the ringer mode (ring, vibrate or stay quiet) and Do Not Disturb while focusing
+• Midnight-accurate stats: a session crossing midnight is split so each day gets the part that happened on it
+
+<b>Stats</b>
+• Today, weekly, monthly and all-time focus totals, rhythm charts, time-of-day buckets and heatmaps
+• Reorder stat cards and tags, expand per-habit heatmaps, zoom rhythm charts with two fingers
+
+<b>Widgets</b>
+• Resizable Today, Tasks and Focus home-screen widgets with quick actions
+• A live countdown on the Focus widget, a transparency slider and responsive layouts
+
+<b>Ranks (optional)</b>
+• Mark focus tags public to share their combined focus time on an opt-in focus leaderboard (today, this week, this month, all time)
+• Habits, tasks, notes and private tags never leave your private document; the display name is yours to choose
+
+<b>Appearance</b>
+• Material 3 Expressive UI, Panadoro colour profile, light/dark/system themes
+• DynaPuff display font or the system font, selectable tabs, Arabic (RTL) and English
+
+<b>Sync and privacy</b>
+• Optional: sign in to sync across Android, web and desktop clients, or use Panadoro fully offline without an account ("Continue without an account")
+• JSON backup and restore
+• No ads, no tracking, no analytics
+
+Cloud sync and the optional Ranks leaderboard use Firebase Authentication and Cloud Firestore (Google's proprietary network services). Nothing is sent unless you sign in. A self-hosted edition that syncs only to your own server is published separately as "Panadoro Self-hosted".
+
+Panadoro is free software under GPL-3.0-only. Source code: https://github.com/ADH787/panadoro
